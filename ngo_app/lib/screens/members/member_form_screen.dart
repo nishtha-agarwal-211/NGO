@@ -176,6 +176,26 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             ),
             const SizedBox(height: 24),
 
+            // Personal Dates (Birthday & Anniversary)
+            _buildSectionLabel('Personal Dates (Optional)'),
+            const SizedBox(height: 12),
+            _buildDatePickerField(
+              label: 'Date of Birth (Birthday)',
+              icon: Icons.cake_outlined,
+              value: _dateOfBirth,
+              onChanged: (d) => setState(() => _dateOfBirth = d),
+              lastDate: DateTime.now(),
+            ),
+            const SizedBox(height: 12),
+            _buildDatePickerField(
+              label: 'Wedding Anniversary',
+              icon: Icons.favorite_outline,
+              value: _weddingAnniversary,
+              onChanged: (d) => setState(() => _weddingAnniversary = d),
+              lastDate: DateTime.now(),
+            ),
+            const SizedBox(height: 24),
+
             // Tags
             _buildSectionLabel('Tags'),
             const SizedBox(height: 8),
@@ -429,6 +449,54 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
           ),
         );
       }).toList(),
+    );
+  }
+
+  Widget _buildDatePickerField({
+    required String label,
+    required IconData icon,
+    required DateTime? value,
+    required ValueChanged<DateTime?> onChanged,
+    DateTime? firstDate,
+    DateTime? lastDate,
+  }) {
+    return InkWell(
+      onTap: () async {
+        final now = DateTime.now();
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: value ?? DateTime(now.year - 25, 1, 1),
+          firstDate: firstDate ?? DateTime(1930),
+          lastDate: lastDate ?? now,
+        );
+        if (picked != null) {
+          onChanged(picked);
+        }
+      },
+      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          suffixIcon: value != null
+              ? IconButton(
+                  icon: const Icon(Icons.clear, size: 18),
+                  onPressed: () => onChanged(null),
+                )
+              : const Icon(Icons.calendar_today_outlined, size: 18),
+        ),
+        child: Text(
+          value != null
+              ? DateFormat('MMMM d, yyyy').format(value)
+              : 'Not set',
+          style: TextStyle(
+            fontSize: 14,
+            color: value != null
+                ? AppTheme.dynamicTextPrimary(context)
+                : AppTheme.dynamicTextHint(context),
+          ),
+        ),
+      ),
     );
   }
 

@@ -11,7 +11,8 @@ AS $$
     'donor_count',        (SELECT count(*) FROM donors),
     'active_project_count', (SELECT count(*) FROM projects WHERE status = 'active'),
     'this_month_events',  (SELECT count(*) FROM events
-                           WHERE event_date >= date_trunc('month', CURRENT_DATE)),
+                           WHERE event_date >= date_trunc('month', CURRENT_DATE)
+                             AND event_date < (date_trunc('month', CURRENT_DATE) + INTERVAL '1 month')),
     'total_donations',    (SELECT coalesce(sum(amount), 0)
                            FROM donations
                            WHERE donation_type = 'cash')
