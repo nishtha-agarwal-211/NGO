@@ -86,7 +86,13 @@ class _NgoAppState extends ConsumerState<NgoApp> {
     if (kIsWeb) return;
     // Delay slightly so providers are ready
     await Future.delayed(const Duration(seconds: 3));
-    ref.read(notificationCheckProvider);
+    // Guard: only run if user is authenticated
+    if (Supabase.instance.client.auth.currentSession == null) return;
+    try {
+      await ref.read(notificationCheckProvider.future);
+    } catch (e) {
+      debugPrint('Initial notification check failed: $e');
+    }
   }
 
   @override

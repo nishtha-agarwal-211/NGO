@@ -132,10 +132,13 @@ class AuthService {
       }
 
       if (member == null && user.email != null && user.email!.isNotEmpty) {
+        // Sanitize values to prevent PostgREST filter-string breakage
+        final safeId = user.id.replaceAll(RegExp(r'[,.()\\""]'), '');
+        final safeEmail = user.email!.replaceAll(RegExp(r'[,.()\\""]'), '');
         final memberRes = await _client
             .from('members')
             .select()
-            .or('auth_user_id.eq.${user.id},email.eq.${user.email}')
+            .or('auth_user_id.eq.$safeId,email.eq.$safeEmail')
             .limit(1)
             .maybeSingle();
         if (memberRes != null) {

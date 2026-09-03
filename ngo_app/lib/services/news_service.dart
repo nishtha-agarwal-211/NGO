@@ -6,6 +6,7 @@ import '../models/news_item.dart';
 import '../models/enums.dart';
 import '../config/constants.dart';
 import '../config/supabase_config.dart';
+import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
 /// Service for news/media CRUD operations via Supabase.
@@ -28,7 +29,8 @@ class NewsService {
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      final term = '%${searchQuery.trim()}%';
+      final sanitized = SearchUtils.sanitize(searchQuery.trim());
+      final term = '%$sanitized%';
       query = query.or('title.ilike.$term,source_name.ilike.$term,summary.ilike.$term');
     }
 
@@ -154,7 +156,7 @@ class NewsListParams {
           typeFilter == other.typeFilter;
 
   @override
-  int get hashCode => searchQuery.hashCode ^ typeFilter.hashCode;
+  int get hashCode => Object.hash(searchQuery, typeFilter);
 }
 
 final newsListProvider =

@@ -5,6 +5,7 @@ import '../models/donor.dart';
 import '../models/donation.dart';
 import '../models/enums.dart';
 import '../config/constants.dart';
+import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
 /// Service for donor CRUD operations and donation tracking via Supabase.
@@ -29,7 +30,8 @@ class DonorService {
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      final term = '%${searchQuery.trim()}%';
+      final sanitized = SearchUtils.sanitize(searchQuery.trim());
+      final term = '%$sanitized%';
       query = query.or('name.ilike.$term,mobile.ilike.$term,email.ilike.$term');
     }
 
@@ -209,7 +211,7 @@ class DonorListParams {
           typeFilter == other.typeFilter;
 
   @override
-  int get hashCode => searchQuery.hashCode ^ typeFilter.hashCode;
+  int get hashCode => Object.hash(searchQuery, typeFilter);
 }
 
 /// Future provider for the donor list.

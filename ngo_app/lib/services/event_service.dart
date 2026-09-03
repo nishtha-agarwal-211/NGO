@@ -13,12 +13,21 @@ import 'auth_service.dart';
 class EventService {
   final SupabaseClient _client;
 
+  /// Throttle: skip _syncPastEventStatuses if it ran less than 5 minutes ago.
+  static DateTime? _lastSyncTime;
+
   EventService(this._client);
 
   /// Sync event statuses in DB — mark any events whose end time/date has passed as 'completed'.
   Future<void> _syncPastEventStatuses() async {
+    final now = DateTime.now();
+    if (_lastSyncTime != null &&
+        now.difference(_lastSyncTime!).inMinutes < 5) {
+      return; // Already synced recently — skip to avoid extra DB round-trips.
+    }
+    _lastSyncTime = now;
+
     try {
-      final now = DateTime.now();
       final todayStr = now.toIso8601String().split('T').first;
 
       // 1. Mark events on past dates as completed
@@ -488,10 +497,7 @@ class EventListParams {
 
   @override
   int get hashCode =>
-      projectId.hashCode ^
-      statusFilter.hashCode ^
-      fromDate.hashCode ^
-      toDate.hashCode;
+      Object.hash(projectId, statusFilter, fromDate, toDate);
 }
 
 final eventListProvider =

@@ -7,6 +7,7 @@ import '../models/member.dart';
 import '../models/enums.dart';
 import '../config/constants.dart';
 import '../config/supabase_config.dart';
+import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
 /// Service for member CRUD operations via Supabase.
@@ -36,7 +37,8 @@ class MemberService {
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      final term = '%${searchQuery.trim()}%';
+      final sanitized = SearchUtils.sanitize(searchQuery.trim());
+      final term = '%$sanitized%';
       query = query.or('name.ilike.$term,mobile.ilike.$term,email.ilike.$term');
     }
 
@@ -238,5 +240,5 @@ class MemberListParams {
           isActive == other.isActive;
 
   @override
-  int get hashCode => searchQuery.hashCode ^ roleFilter.hashCode ^ isActive.hashCode;
+  int get hashCode => Object.hash(searchQuery, roleFilter, isActive);
 }
