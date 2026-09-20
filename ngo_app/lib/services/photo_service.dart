@@ -245,7 +245,9 @@ class PhotoService {
         thumbnailUrl = _client.storage
             .from(SupabaseConfig.eventPhotosBucket)
             .getPublicUrl(thumbnailStoragePath);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[PhotoService] Failed to generate/upload thumbnail: $e');
+      }
     }
 
     // Insert database record

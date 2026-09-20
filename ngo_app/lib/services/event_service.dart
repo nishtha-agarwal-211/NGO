@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -60,7 +61,9 @@ class EventService {
                 idsToComplete.add(e['id'] as String);
               }
             }
-          } catch (_) {}
+          } catch (e) {
+            debugPrint('[EventService] Failed to parse time "$timeToParse": $e');
+          }
         }
       }
 
@@ -70,8 +73,8 @@ class EventService {
             .update({'status': 'completed'})
             .inFilter('id', idsToComplete);
       }
-    } catch (_) {
-      // Gracefully ignore sync errors
+    } catch (e) {
+      debugPrint('[EventService] _syncPastEventStatuses error: $e');
     }
   }
 
@@ -360,15 +363,31 @@ class EventService {
 
     // Calculate the next N target dates
     final targetDates = <DateTime>[];
-    var cursor = now;
+    final today = DateTime(now.year, now.month, now.day);
+    var cursor = today;
+    // Database convention: 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
+    // Dart convention: 1 = Monday, ..., 6 = Saturday, 7 = Sunday.
+    // cursor.weekday % 7 maps Sunday (7) -> 0, matching DB convention.
     while (cursor.weekday % 7 != dayOfWeek) {
       cursor = cursor.add(const Duration(days: 1));
     }
-    // If the cursor date is today and it's already past, start from next week
-    if (cursor.isAtSameMomentAs(DateTime(now.year, now.month, now.day)) ||
-        cursor.isBefore(DateTime(now.year, now.month, now.day))) {
-      if (cursor.isBefore(DateTime(now.year, now.month, now.day))) {
-        cursor = cursor.add(const Duration(days: 7));
+    // If cursor is today and the event has already ended today, start from next week
+    if (cursor.isAtSameMomentAs(today)) {
+      final timeToParse = endTime ?? time;
+      if (timeToParse != null && timeToParse.isNotEmpty) {
+        try {
+          final parts = timeToParse.split(':');
+          if (parts.length >= 2) {
+            final h = int.parse(parts[0]);
+            final m = int.parse(parts[1]);
+            final endDt = DateTime(today.year, today.month, today.day, h, m);
+            if (endDt.isBefore(now)) {
+              cursor = cursor.add(const Duration(days: 7));
+            }
+          }
+        } catch (e) {
+          debugPrint('[EventService] Failed to parse today recurrence time: $e');
+        }
       }
     }
 
@@ -411,7 +430,9 @@ class EventService {
             final endDt = DateTime(date.year, date.month, date.day, h, m);
             if (endDt.isBefore(now)) isPast = true;
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[EventService] Failed to parse recurrence time: $e');
+        }
       } else {
         final endDt = DateTime(date.year, date.month, date.day, 23, 59, 59);
         if (endDt.isBefore(now)) isPast = true;

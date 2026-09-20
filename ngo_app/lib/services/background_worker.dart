@@ -21,11 +21,17 @@ void backgroundTaskDispatcher() {
     try {
       debugPrint('[BackgroundWorker] Executing task: $task');
 
-      // Initialize Supabase in the background isolate
-      await Supabase.initialize(
-        url: SupabaseConfig.supabaseUrl,
-        publishableKey: SupabaseConfig.supabaseAnonKey,
-      );
+      // Initialize Supabase in the background isolate.
+      // Wrap in try-catch because Supabase.initialize throws if already
+      // initialised (e.g. when WorkManager reuses the main isolate).
+      try {
+        await Supabase.initialize(
+          url: SupabaseConfig.supabaseUrl,
+          anonKey: SupabaseConfig.supabaseAnonKey,
+        );
+      } catch (_) {
+        // Already initialised — safe to continue.
+      }
 
       // Initialize notifications
       await NotificationService.initialize();

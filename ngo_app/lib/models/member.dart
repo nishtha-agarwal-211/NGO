@@ -138,24 +138,26 @@ class Member {
   bool isBirthdayWithin(int days) {
     if (dateOfBirth == null) return false;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final thisYearBirthday = DateTime(now.year, dateOfBirth!.month, dateOfBirth!.day);
     var nextBirthday = thisYearBirthday;
-    if (thisYearBirthday.isBefore(now)) {
+    if (thisYearBirthday.isBefore(today)) {
       nextBirthday = DateTime(now.year + 1, dateOfBirth!.month, dateOfBirth!.day);
     }
-    return nextBirthday.difference(now).inDays <= days;
+    return nextBirthday.difference(today).inDays <= days;
   }
 
   /// Check if anniversary is within the next N days.
   bool isAnniversaryWithin(int days) {
     if (weddingAnniversary == null) return false;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final thisYearAnniversary = DateTime(now.year, weddingAnniversary!.month, weddingAnniversary!.day);
     var nextAnniversary = thisYearAnniversary;
-    if (thisYearAnniversary.isBefore(now)) {
+    if (thisYearAnniversary.isBefore(today)) {
       nextAnniversary = DateTime(now.year + 1, weddingAnniversary!.month, weddingAnniversary!.day);
     }
-    return nextAnniversary.difference(now).inDays <= days;
+    return nextAnniversary.difference(today).inDays <= days;
   }
 
   /// Days until next birthday (-1 if no DOB set).

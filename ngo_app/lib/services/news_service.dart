@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -82,7 +83,9 @@ class NewsService {
         await _client.storage
             .from(SupabaseConfig.newsClippingsBucket)
             .remove([item!.clippingStoragePath!]);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[NewsService] Failed to delete clipping storage file: $e');
+      }
     }
 
     await _client.from(AppConstants.newsItemsTable).delete().eq('id', id);

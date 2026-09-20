@@ -5,6 +5,7 @@ import '../models/project.dart';
 import '../models/event.dart';
 import '../models/enums.dart';
 import '../config/constants.dart';
+import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
 /// Service for project CRUD operations via Supabase.
@@ -30,7 +31,8 @@ class ProjectService {
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      final term = '%${searchQuery.trim()}%';
+      final sanitized = SearchUtils.sanitize(searchQuery.trim());
+      final term = '%$sanitized%';
       query = query.or('name.ilike.$term,description.ilike.$term,category.ilike.$term');
     }
 
@@ -142,7 +144,7 @@ class ProjectListParams {
           typeFilter == other.typeFilter;
 
   @override
-  int get hashCode => searchQuery.hashCode ^ statusFilter.hashCode ^ typeFilter.hashCode;
+  int get hashCode => Object.hash(searchQuery, statusFilter, typeFilter);
 }
 
 final projectListProvider = FutureProvider.family<List<Project>, ProjectListParams>((ref, params) async {

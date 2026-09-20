@@ -116,7 +116,9 @@ class AuthService {
         }
         memberId = profileRes['member_id'] as String?;
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[AuthService] Error fetching user profile role: $e');
+    }
 
     Member? member;
     try {
@@ -132,9 +134,11 @@ class AuthService {
       }
 
       if (member == null && user.email != null && user.email!.isNotEmpty) {
-        // Sanitize values to prevent PostgREST filter-string breakage
-        final safeId = user.id.replaceAll(RegExp(r'[,.()\\""]'), '');
-        final safeEmail = user.email!.replaceAll(RegExp(r'[,.()\\""]'), '');
+        // Sanitize values to prevent PostgREST filter-string breakage.
+        // Strips only characters that break .or() filter syntax: comma,
+        // parentheses, backslash, double-quote. Preserves dots for valid emails.
+        final safeId = user.id.replaceAll(RegExp(r'[,()\\"]'), '');
+        final safeEmail = user.email!.replaceAll(RegExp(r'[,()\\"]'), '');
         final memberRes = await _client
             .from('members')
             .select()
@@ -145,7 +149,9 @@ class AuthService {
           member = Member.fromJson(memberRes);
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[AuthService] Error finding member record: $e');
+    }
 
     return UserProfileData(
       user: user,
@@ -210,7 +216,11 @@ final authStateProvider = StreamProvider<AuthState>((ref) {
 });
 
 /// Provider for current user.
+/// Depends on [authStateProvider] so it reactively updates on login/logout.
 final currentUserProvider = Provider<User?>((ref) {
+  // Subscribe to the auth state stream so this provider rebuilds when
+  // the user signs in or out.
+  ref.watch(authStateProvider);
   return ref.watch(authServiceProvider).currentUser;
 });
 

@@ -34,7 +34,7 @@ void main() async {
   // Initialize Supabase
   await Supabase.initialize(
     url: SupabaseConfig.supabaseUrl,
-    publishableKey: SupabaseConfig.supabaseAnonKey,
+    anonKey: SupabaseConfig.supabaseAnonKey,
   );
 
   if (!kIsWeb) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/constants.dart';
 import 'member_service.dart';
 import 'event_service.dart';
 
@@ -102,7 +103,9 @@ class NotificationService {
   /// Check for upcoming birthdays and show notifications.
   static Future<void> checkBirthdayReminders(MemberService memberService) async {
     try {
-      final members = await memberService.getUpcomingBirthdays(withinDays: 1);
+      final members = await memberService.getUpcomingBirthdays(
+        withinDays: AppConstants.birthdayReminderDays,
+      );
 
       for (final member in members) {
         final days = member.daysUntilBirthday;
