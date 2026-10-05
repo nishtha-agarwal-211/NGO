@@ -114,7 +114,7 @@ class _ProjectDetailBody extends StatelessWidget {
           expandedHeight: 200,
           pinned: true,
           backgroundColor: _statusColor,
-          foregroundColor: Colors.white,
+          foregroundColor: AppTheme.textOnGradient,
           actions: [
             IconButton(
               icon: const Icon(Icons.edit_outlined),
@@ -153,30 +153,30 @@ class _ProjectDetailBody extends StatelessWidget {
                     Container(
                       width: 56, height: 56,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
+                        color: AppTheme.textOnGradient.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Icon(
                         project.isRecurring ? Icons.repeat : Icons.trending_up,
-                        color: Colors.white, size: 28,
+                        color: AppTheme.textOnGradient, size: 28,
                       ),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       project.name,
-                      style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white),
+                      style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textOnGradient),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 4),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
+                        color: AppTheme.textOnGradient.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
                         '${project.status.displayName} · ${project.projectType.displayName}',
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+                        style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textOnGradient),
                       ),
                     ),
                   ],
@@ -201,7 +201,7 @@ class _ProjectDetailBody extends StatelessWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.dynamicCardColor(context),
                       borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
                       boxShadow: AppTheme.cardShadow,
                     ),
@@ -216,7 +216,7 @@ class _ProjectDetailBody extends StatelessWidget {
                 // Details card
                 _buildSectionHeader('Details'),
                 const SizedBox(height: 8),
-                _buildDetailsCard(),
+                _buildDetailsCard(context),
                 const SizedBox(height: 24),
 
                 // Recurrence info
@@ -231,7 +231,7 @@ class _ProjectDetailBody extends StatelessWidget {
                 if (project.goalDescription != null || project.targetAmount != null) ...[
                   _buildSectionHeader('Campaign Goal'),
                   const SizedBox(height: 8),
-                  _buildCampaignCard(),
+                  _buildCampaignCard(context),
                   const SizedBox(height: 24),
                 ],
 
@@ -255,10 +255,10 @@ class _ProjectDetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildDetailsCard() {
+  Widget _buildDetailsCard(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.dynamicCardColor(context),
         borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
         boxShadow: AppTheme.cardShadow,
       ),
@@ -331,12 +331,12 @@ class _ProjectDetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildCampaignCard() {
+  Widget _buildCampaignCard(BuildContext context) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.dynamicCardColor(context),
         borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
         boxShadow: AppTheme.cardShadow,
       ),
@@ -374,7 +374,7 @@ class _ProjectDetailBody extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.dynamicCardColor(context),
               borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
               boxShadow: AppTheme.cardShadow,
             ),
@@ -419,7 +419,7 @@ class _EventTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: AppTheme.dynamicCardColor(context),
         borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
         child: InkWell(
           onTap: onTap,

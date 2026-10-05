@@ -149,6 +149,7 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
                       return ScaleTapWrapper(
                         onTap: () => context.push('/news/${newsItems[index].id}'),
                         pressedScale: 0.98,
+                        enableHaptics: false,
                         child: _NewsCard(
                           newsItem: newsItems[index],
                           onTap: () => context.push('/news/${newsItems[index].id}'),
@@ -191,13 +192,13 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: AppTheme.accentColor.withValues(alpha: 0.12),
+              color: AppTheme.infoAccent.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.newspaper_outlined,
               size: 64,
-              color: AppTheme.accentColor,
+              color: AppTheme.infoAccent,
             ),
           ),
           const SizedBox(height: 24),
@@ -392,7 +393,7 @@ class _NewsCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: newsItem.isVideo
                               ? AppTheme.errorColor.withValues(alpha: 0.12)
-                              : AppTheme.accentColor.withValues(alpha: 0.12),
+                              : AppTheme.infoAccent.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                         ),
                         child: Text(
@@ -402,7 +403,7 @@ class _NewsCard extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                             color: newsItem.isVideo
                                 ? AppTheme.errorColor
-                                : AppTheme.accentColor,
+                                : AppTheme.infoAccent,
                           ),
                         ),
                       ),
@@ -454,7 +455,7 @@ class _NewsCard extends StatelessWidget {
                         const Icon(
                           Icons.folder_outlined,
                           size: 14,
-                          color: AppTheme.accentColor,
+                          color: AppTheme.infoAccent,
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -465,7 +466,7 @@ class _NewsCard extends StatelessWidget {
                             style: GoogleFonts.inter(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: AppTheme.accentColor,
+                              color: AppTheme.infoAccent,
                             ),
                           ),
                         ),

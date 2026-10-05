@@ -9,7 +9,7 @@ import '../../config/router.dart';
 import '../../models/enums.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/shimmer_widgets.dart';
-import '../../widgets/scale_tap_wrapper.dart';
+
 
 /// Profile Dashboard Screen — displays current user details, role, member information,
 /// and provides option to log out.
@@ -203,18 +203,18 @@ class ProfileScreen extends ConsumerWidget {
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.green.withValues(alpha: 0.25),
+                              color: AppTheme.tertiaryColor.withValues(alpha: 0.25),
                               borderRadius: BorderRadius.circular(100),
                               border: Border.all(
-                                color: Colors.greenAccent.withValues(alpha: 0.5),
+                                color: AppTheme.tertiaryColor.withValues(alpha: 0.5),
                               ),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.check_circle,
-                                  color: Colors.greenAccent,
+                                  color: AppTheme.tertiaryColor,
                                   size: 14,
                                 ),
                                 SizedBox(width: 6),
@@ -411,35 +411,39 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: AppTheme.spacingXL),
 
                 // ── Logout Section ──
-                ScaleTapWrapper(
-                  onTap: () => _confirmSignOut(context, ref),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    decoration: BoxDecoration(
-                      color: AppTheme.errorColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-                      border: Border.all(
-                        color: AppTheme.errorColor.withValues(alpha: 0.3),
+                Material(
+                  color: AppTheme.errorColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                  child: InkWell(
+                    onTap: () => _confirmSignOut(context, ref),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                        border: Border.all(
+                          color: AppTheme.errorColor.withValues(alpha: 0.3),
+                        ),
                       ),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.logout_rounded,
-                          color: AppTheme.errorColor,
-                          size: 22,
-                        ),
-                        SizedBox(width: 10),
-                        Text(
-                          'Log Out',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.logout_rounded,
                             color: AppTheme.errorColor,
+                            size: 22,
                           ),
-                        ),
-                      ],
+                          SizedBox(width: 10),
+                          Text(
+                            'Log Out',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.errorColor,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -482,17 +486,17 @@ class ProfileScreen extends ConsumerWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.account_circle_outlined, size: 64, color: Colors.grey),
+            Icon(Icons.account_circle_outlined, size: 64, color: AppTheme.dynamicTextHint(context)),
             const SizedBox(height: 16),
             const Text(
               'Not Logged In',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Please sign in to view your profile dashboard.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey),
+              style: TextStyle(color: AppTheme.dynamicTextHint(context)),
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(

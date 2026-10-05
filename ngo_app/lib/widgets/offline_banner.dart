@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../config/theme.dart';
+
 /// A wrapper widget that listens to network status and displays a 
 /// non-intrusive banner at the top when internet connectivity is lost.
 class OfflineBannerWrapper extends StatefulWidget {
@@ -57,7 +59,7 @@ class _OfflineBannerWrapperState extends State<OfflineBannerWrapper> {
         if (_isOffline)
           AnimatedContainer(
             duration: const Duration(milliseconds: 300),
-            color: Colors.amber.shade900,
+            color: AppTheme.warningColor,
             padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
             width: double.infinity,
             child: SafeArea(

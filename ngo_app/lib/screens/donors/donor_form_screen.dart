@@ -177,11 +177,11 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? AppTheme.accentColor
-                              : AppTheme.accentColor.withValues(alpha: 0.08),
+                              ? AppTheme.secondaryColor
+                              : AppTheme.secondaryColor.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                           border: Border.all(
-                            color: isSelected ? AppTheme.accentColor : AppTheme.dynamicBorder(context),
+                            color: isSelected ? AppTheme.secondaryColor : AppTheme.dynamicBorder(context),
                           ),
                         ),
                         child: Column(
@@ -232,7 +232,7 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
             height: 52,
             child: ElevatedButton.icon(
               onPressed: _isSaving ? null : () => _saveDonor(existing),
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentColor),
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.secondaryDark),
               icon: _isSaving
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.check),

@@ -27,7 +27,7 @@ void backgroundTaskDispatcher() {
       try {
         await Supabase.initialize(
           url: SupabaseConfig.supabaseUrl,
-          anonKey: SupabaseConfig.supabaseAnonKey,
+          publishableKey: SupabaseConfig.supabaseAnonKey,
         );
       } catch (_) {
         // Already initialised — safe to continue.

@@ -453,7 +453,7 @@ class _MemberDetailBody extends StatelessWidget {
           context,
           emoji: '💍',
           label: 'Wedding Anniversary Coming Up!',
-          color: Colors.pink,
+          color: AppTheme.anniversaryColor,
           onWishTap: () => CommunicationUtils.sendAnniversaryWish(name: member.name, phone: member.mobile),
         ),
       ],
@@ -549,8 +549,8 @@ class _MemberDetailBody extends StatelessWidget {
         textColor = primary;
         break;
       case MemberRole.volunteer:
-        bgColor = AppTheme.accentColor.withValues(alpha: 0.12);
-        textColor = AppTheme.accentColor;
+        bgColor = AppTheme.dynamicInfoAccent(context).withValues(alpha: 0.12);
+        textColor = AppTheme.dynamicInfoAccent(context);
         break;
       case MemberRole.member:
         bgColor = AppTheme.dynamicBorder(context);

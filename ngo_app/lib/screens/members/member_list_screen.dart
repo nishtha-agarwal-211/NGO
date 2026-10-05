@@ -322,7 +322,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       case MemberRole.admin:
         return AppTheme.primaryColor;
       case MemberRole.volunteer:
-        return AppTheme.accentColor;
+        return AppTheme.infoAccent;
       case MemberRole.member:
         return AppTheme.textSecondary;
     }
@@ -342,7 +342,7 @@ class _MemberCard extends StatelessWidget {
     return ScaleTapWrapper(
       onTap: onTap,
       pressedScale: 0.98,
-      enableHaptics: true,
+      enableHaptics: false,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Container(
@@ -453,8 +453,8 @@ class _MemberCard extends StatelessWidget {
         textColor = primary;
         break;
       case MemberRole.volunteer:
-        bgColor = AppTheme.accentColor.withValues(alpha: 0.12);
-        textColor = AppTheme.accentColor;
+        bgColor = AppTheme.dynamicInfoAccent(context).withValues(alpha: 0.12);
+        textColor = AppTheme.dynamicInfoAccent(context);
         break;
       case MemberRole.member:
         bgColor = AppTheme.dynamicBorder(context);
@@ -507,7 +507,7 @@ class _MemberCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.pink.withValues(alpha: 0.15),
+        color: AppTheme.anniversaryColor.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
       ),
       child: Text(
@@ -515,7 +515,7 @@ class _MemberCard extends StatelessWidget {
         style: GoogleFonts.inter(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: Colors.pink[700],
+          color: AppTheme.anniversaryColor,
         ),
       ),
     );

@@ -12,6 +12,7 @@ import '../../models/member.dart';
 import '../../models/enums.dart';
 import '../../services/member_service.dart';
 import '../../utils/error_utils.dart';
+import '../../widgets/form_section_header.dart';
 
 /// Create/edit member form with photo picker, date pickers, role selector,
 /// tags input, and validation.
@@ -160,13 +161,21 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             const SizedBox(height: 24),
 
             // Role selector
-            _buildSectionLabel('Role'),
+            const FormSectionHeader(
+              title: 'Role',
+              icon: Icons.badge_outlined,
+              padding: EdgeInsets.zero,
+            ),
             const SizedBox(height: 8),
             _buildRoleSelector(),
             const SizedBox(height: 24),
 
             // Joining Date Info
-            _buildSectionLabel('Joining Details'),
+            const FormSectionHeader(
+              title: 'Joining Details',
+              icon: Icons.calendar_today_outlined,
+              padding: EdgeInsets.zero,
+            ),
             const SizedBox(height: 12),
             _buildMonthYearField(
               label: 'Join Month & Year',
@@ -177,7 +186,12 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             const SizedBox(height: 24),
 
             // Personal Dates (Birthday & Anniversary)
-            _buildSectionLabel('Personal Dates (Optional)'),
+            const FormSectionHeader(
+              title: 'Personal Dates',
+              subtitle: 'Optional — used for birthday & anniversary reminders',
+              icon: Icons.cake_outlined,
+              padding: EdgeInsets.zero,
+            ),
             const SizedBox(height: 12),
             _buildDatePickerField(
               label: 'Date of Birth (Birthday)',
@@ -197,7 +211,11 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             const SizedBox(height: 24),
 
             // Tags
-            _buildSectionLabel('Tags'),
+            const FormSectionHeader(
+              title: 'Tags',
+              icon: Icons.label_outline,
+              padding: EdgeInsets.zero,
+            ),
             const SizedBox(height: 8),
             _buildTagsInput(),
             const SizedBox(height: 24),
@@ -303,7 +321,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
+                  color: AppTheme.dynamicTextHint(context),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -392,14 +410,6 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     );
   }
 
-  Widget _buildSectionLabel(String label) {
-    return Text(
-      label,
-      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-    );
-  }
 
   Widget _buildRoleSelector() {
     final primary = Theme.of(context).colorScheme.primary;

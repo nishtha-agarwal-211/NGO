@@ -178,7 +178,7 @@ class _StatsGrid extends ConsumerWidget {
                   child: _StatCard(
                     title: 'Projects',
                     icon: Icons.folder_outlined,
-                    color: AppTheme.accentColor,
+                    color: AppTheme.primaryColor,
                     value: stats.activeProjectCount,
                     onTap: () => context.go(AppRoutes.projects),
                     compact: true,
@@ -195,7 +195,7 @@ class _StatsGrid extends ConsumerWidget {
                     title: 'This Month',
                     subtitle: 'Events',
                     icon: Icons.event_outlined,
-                    color: const Color(0xFF7C4DFF),
+                    color: AppTheme.dynamicPrimary(context),
                     value: stats.thisMonthEvents,
                     onTap: () => context.push(AppRoutes.calendar),
                     compact: true,
@@ -323,7 +323,7 @@ class _DonationStatCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(AppTheme.spacingMD),
         decoration: BoxDecoration(
-          gradient: AppTheme.warmGradient,
+          gradient: AppTheme.goldGradient,
           borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
           boxShadow: [
             BoxShadow(
@@ -592,7 +592,7 @@ class _EventCard extends StatelessWidget {
               children: [
                 if (event.projectName != null) ...[
                   Icon(Icons.folder_outlined,
-                      size: 14, color: AppTheme.accentColor),
+                      size: 14, color: AppTheme.dynamicPrimary(context)),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
@@ -600,7 +600,7 @@ class _EventCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: AppTheme.accentColor,
+                        color: AppTheme.dynamicPrimary(context),
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
                       ),
@@ -765,15 +765,15 @@ class _RecentNewsSection extends ConsumerWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: newsItem.isVideo
-                        ? Colors.red.withValues(alpha: 0.12)
-                        : AppTheme.accentColor.withValues(alpha: 0.12),
+                        ? AppTheme.videoIndicatorColor.withValues(alpha: 0.12)
+                        : AppTheme.dynamicInfoAccent(context).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                   ),
                   child: Icon(
                     newsItem.isVideo
                         ? Icons.play_circle_outline
                         : Icons.article_outlined,
-                    color: newsItem.isVideo ? Colors.red : AppTheme.accentColor,
+                    color: newsItem.isVideo ? AppTheme.videoIndicatorColor : AppTheme.dynamicInfoAccent(context),
                     size: 20,
                   ),
                 ),

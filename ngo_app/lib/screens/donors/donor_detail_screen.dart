@@ -182,7 +182,7 @@ class _DonorDetailBody extends StatelessWidget {
     return SliverAppBar(
       expandedHeight: 220,
       pinned: true,
-      backgroundColor: AppTheme.accentColor,
+      backgroundColor: AppTheme.secondaryColor,
       foregroundColor: Colors.white,
       actions: [
         if (isAdmin) ...[
@@ -213,7 +213,7 @@ class _DonorDetailBody extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [AppTheme.accentColor, Color(0xFF004D40)],
+              colors: [AppTheme.secondaryColor, AppTheme.secondaryDark],
             ),
           ),
           child: SafeArea(
@@ -298,7 +298,7 @@ class _DonorDetailBody extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: AppTheme.accentGradient,
+        gradient: AppTheme.goldGradient,
         borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
         boxShadow: AppTheme.adaptiveCardShadow(context),
       ),
@@ -380,10 +380,10 @@ class _DonorDetailBody extends StatelessWidget {
           Container(
             width: 36, height: 36,
             decoration: BoxDecoration(
-              color: AppTheme.accentColor.withValues(alpha: 0.12),
+              color: AppTheme.secondaryColor.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
             ),
-            child: Icon(icon, size: 18, color: AppTheme.accentColor),
+            child: Icon(icon, size: 18, color: AppTheme.secondaryColor),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -506,7 +506,7 @@ class _DonationTile extends StatelessWidget {
                   if (donation.projectName != null)
                     Text(
                       donation.projectName!,
-                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.accentColor, fontWeight: FontWeight.w500),
+                      style: GoogleFonts.inter(fontSize: 11, color: AppTheme.secondaryColor, fontWeight: FontWeight.w500),
                     ),
                 ],
               ),

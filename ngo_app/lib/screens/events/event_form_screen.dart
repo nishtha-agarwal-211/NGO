@@ -378,7 +378,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 decoration: BoxDecoration(
                   color: p.isRecurring
                       ? AppTheme.secondaryColor
-                      : AppTheme.accentColor,
+                      : AppTheme.infoAccent,
                   shape: BoxShape.circle,
                 ),
               ),

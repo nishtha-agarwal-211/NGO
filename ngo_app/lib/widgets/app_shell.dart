@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/theme.dart';
 import '../services/auth_service.dart';
 
-/// App shell with bottom navigation bar.
+/// App shell with Material 3 NavigationBar.
 /// Wraps the main tab screens (Dashboard, Members, Donors, Projects, News).
+/// Upgraded from BottomNavigationBar to NavigationBar with active indicator pill,
+/// filled/outlined icon states, and top border.
 class AppShell extends ConsumerStatefulWidget {
   final Widget child;
 
@@ -63,56 +65,52 @@ class _AppShellState extends ConsumerState<AppShell> {
               width: 1,
             ),
           ),
-          boxShadow: AppTheme.adaptiveCardShadow(context),
         ),
         child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: isAdminAsync.when(
-              data: (isAdmin) => _buildBottomNav(isAdmin),
-              loading: () => _buildBottomNav(false),
-              error: (_, __) => _buildBottomNav(false),
-            ),
+          child: isAdminAsync.when(
+            data: (isAdmin) => _buildNavigationBar(isAdmin),
+            loading: () => _buildNavigationBar(false),
+            error: (_, __) => _buildNavigationBar(false),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildBottomNav(bool isAdmin) {
-    final items = <BottomNavigationBarItem>[
-      const BottomNavigationBarItem(
+  /// Material 3 NavigationBar with indicator pill, filled/outlined icon toggle.
+  Widget _buildNavigationBar(bool isAdmin) {
+    final destinations = <NavigationDestination>[
+      const NavigationDestination(
         icon: Icon(Icons.dashboard_outlined),
-        activeIcon: Icon(Icons.dashboard),
+        selectedIcon: Icon(Icons.dashboard),
         label: 'Dashboard',
       ),
-      const BottomNavigationBarItem(
+      const NavigationDestination(
         icon: Icon(Icons.people_outline),
-        activeIcon: Icon(Icons.people),
+        selectedIcon: Icon(Icons.people),
         label: 'Members',
       ),
-      const BottomNavigationBarItem(
+      const NavigationDestination(
         icon: Icon(Icons.volunteer_activism_outlined),
-        activeIcon: Icon(Icons.volunteer_activism),
+        selectedIcon: Icon(Icons.volunteer_activism),
         label: 'Donors',
       ),
-      const BottomNavigationBarItem(
+      const NavigationDestination(
         icon: Icon(Icons.folder_outlined),
-        activeIcon: Icon(Icons.folder),
+        selectedIcon: Icon(Icons.folder),
         label: 'Projects',
       ),
-      const BottomNavigationBarItem(
+      const NavigationDestination(
         icon: Icon(Icons.newspaper_outlined),
-        activeIcon: Icon(Icons.newspaper),
+        selectedIcon: Icon(Icons.newspaper),
         label: 'News',
       ),
     ];
 
-    return BottomNavigationBar(
-      currentIndex: _currentIndex.clamp(0, items.length - 1),
-      onTap: _onTabTapped,
-      items: items,
+    return NavigationBar(
+      selectedIndex: _currentIndex.clamp(0, destinations.length - 1),
+      onDestinationSelected: _onTabTapped,
+      destinations: destinations,
     );
   }
 }
-

@@ -102,8 +102,8 @@ class _NewsDetailContent extends ConsumerWidget {
                 const PopupMenuItem(
                   value: 'delete',
                   child: ListTile(
-                    leading: Icon(Icons.delete_outline, color: Colors.red),
-                    title: Text('Delete', style: TextStyle(color: Colors.red)),
+                    leading: Icon(Icons.delete_outline, color: AppTheme.errorColor),
+                    title: Text('Delete', style: TextStyle(color: AppTheme.errorColor)),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
@@ -136,8 +136,8 @@ class _NewsDetailContent extends ConsumerWidget {
                         ),
                         decoration: BoxDecoration(
                           color: newsItem.isVideo
-                              ? Colors.red.withValues(alpha: 0.1)
-                              : AppTheme.accentColor.withValues(alpha: 0.1),
+                              ? AppTheme.videoIndicatorColor.withValues(alpha: 0.1)
+                              : AppTheme.infoAccent.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
@@ -149,8 +149,8 @@ class _NewsDetailContent extends ConsumerWidget {
                                   : Icons.article_outlined,
                               size: 16,
                               color: newsItem.isVideo
-                                  ? Colors.red
-                                  : AppTheme.accentColor,
+                                  ? AppTheme.videoIndicatorColor
+                                  : AppTheme.infoAccent,
                             ),
                             const SizedBox(width: 4),
                             Text(
@@ -159,8 +159,8 @@ class _NewsDetailContent extends ConsumerWidget {
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: newsItem.isVideo
-                                    ? Colors.red
-                                    : AppTheme.accentColor,
+                                    ? AppTheme.videoIndicatorColor
+                                    : AppTheme.infoAccent,
                               ),
                             ),
                           ],
@@ -223,22 +223,22 @@ class _NewsDetailContent extends ConsumerWidget {
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: AppTheme.accentColor.withValues(alpha: 0.05),
+                        color: AppTheme.infoAccent.withValues(alpha: 0.05),
                         borderRadius:
                             BorderRadius.circular(AppTheme.radiusMedium),
                         border: Border.all(
-                          color: AppTheme.accentColor.withValues(alpha: 0.2),
+                          color: AppTheme.infoAccent.withValues(alpha: 0.2),
                         ),
                       ),
                       child: Row(
                         children: [
                           const Icon(Icons.folder_outlined,
-                              size: 18, color: AppTheme.accentColor),
+                              size: 18, color: AppTheme.infoAccent),
                           const SizedBox(width: 8),
                           Text(
                             'Project: ${newsItem.linkedProjectName}',
                             style: const TextStyle(
-                              color: AppTheme.accentColor,
+                              color: AppTheme.infoAccent,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -285,7 +285,7 @@ class _NewsDetailContent extends ConsumerWidget {
                         icon: const Icon(Icons.play_circle_filled, size: 18),
                         label: const Text('Watch Video'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red,
+                          backgroundColor: AppTheme.videoIndicatorColor,
                           foregroundColor: Colors.white,
                         ),
                       ),
@@ -314,13 +314,13 @@ class _NewsDetailContent extends ConsumerWidget {
               imageUrl: newsItem.youtubeThumbnailUrl!,
               fit: BoxFit.cover,
               placeholder: (_, __) => Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
+                baseColor: AppTheme.shimmerBase(context),
+                highlightColor: AppTheme.shimmerHighlight(context),
                 child: Container(color: Colors.white),
               ),
               errorWidget: (_, __, ___) => Container(
-                color: Colors.grey[200],
-                child: const Icon(Icons.video_library, size: 48, color: Colors.grey),
+                color: AppTheme.shimmerBase(context),
+                child: Icon(Icons.video_library, size: 48, color: AppTheme.dynamicTextHint(context)),
               ),
             ),
           ),
@@ -331,7 +331,7 @@ class _NewsDetailContent extends ConsumerWidget {
                 child: Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.9),
+                    color: AppTheme.videoIndicatorColor.withValues(alpha: 0.9),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
@@ -355,14 +355,14 @@ class _NewsDetailContent extends ConsumerWidget {
         imageUrl: newsItem.clippingImageUrl!,
         fit: BoxFit.contain,
         placeholder: (_, __) => Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
+          baseColor: AppTheme.shimmerBase(context),
+          highlightColor: AppTheme.shimmerHighlight(context),
           child: Container(height: 200, color: Colors.white),
         ),
         errorWidget: (_, __, ___) => Container(
           height: 200,
-          color: Colors.grey[200],
-          child: const Icon(Icons.image, size: 48, color: Colors.grey),
+          color: AppTheme.shimmerBase(context),
+          child: Icon(Icons.image, size: 48, color: AppTheme.dynamicTextHint(context)),
         ),
       ),
     );

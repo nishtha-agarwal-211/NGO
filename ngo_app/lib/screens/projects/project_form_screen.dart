@@ -315,11 +315,11 @@ class _ProjectFormScreenState extends ConsumerState<ProjectFormScreen> {
                         return ChoiceChip(
                           label: Text(e.value.substring(0, 3)),
                           selected: isSelected,
-                          selectedColor: AppTheme.secondaryColor,
+                          selectedColor: AppTheme.primaryColor,
                           labelStyle: GoogleFonts.inter(
                             fontWeight: FontWeight.w600,
                             color:
-                                isSelected ? Colors.white : AppTheme.textPrimary,
+                                isSelected ? AppTheme.onPrimary : AppTheme.textPrimary,
                           ),
                           onSelected: (_) => setState(
                             () => _recurrenceDayOfWeek = isSelected ? null : e.key,

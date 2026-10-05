@@ -69,7 +69,7 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
               ),
               label: Text(_showAdHocField ? 'From Members' : 'Type Name'),
               style: TextButton.styleFrom(
-                foregroundColor: AppTheme.accentColor,
+                foregroundColor: AppTheme.infoAccent,
                 textStyle: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -119,7 +119,7 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
                     }
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.accentColor,
+                    backgroundColor: AppTheme.infoAccent,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
                   child: const Icon(Icons.add, size: 20),
@@ -230,7 +230,7 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
                 trailing: IconButton(
                   icon: const Icon(
                     Icons.add_circle,
-                    color: AppTheme.accentColor,
+                    color: AppTheme.infoAccent,
                     size: 24,
                   ),
                   onPressed: () =>

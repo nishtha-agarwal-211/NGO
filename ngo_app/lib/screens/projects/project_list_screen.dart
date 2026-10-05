@@ -251,18 +251,18 @@ IconData _categoryIcon(String? category, bool isRecurring) {
   }
 }
 
-/// Rich color palette for category cards.
+/// Rich color palette for category cards — curated jewel tones.
 const _categoryColors = [
-  Color(0xFF8B1A1A),  // Deep maroon
-  Color(0xFF1565C0),  // Blue
-  Color(0xFF2E7D32),  // Green
-  Color(0xFFE65100),  // Deep orange
-  Color(0xFF6A1B9A),  // Purple
-  Color(0xFF00695C),  // Teal
-  Color(0xFFC62828),  // Red
-  Color(0xFF283593),  // Indigo
-  Color(0xFF4E342E),  // Brown
-  Color(0xFF00838F),  // Cyan
+  Color(0xFF8B1A1A),  // Deep maroon (keep)
+  AppTheme.primaryColor,  // Indigo (was 0xFF1565C0)
+  AppTheme.tertiaryColor, // Emerald (was 0xFF2E7D32)
+  AppTheme.secondaryDark, // Gold family (was 0xFFE65100)
+  Color(0xFF4A3B8C),  // Muted amethyst (was 0xFF6A1B9A)
+  AppTheme.infoAccent, // Slate blue (was 0xFF00695C)
+  Color(0xFFC62828),  // Red (keep)
+  AppTheme.primaryDark, // Near-navy (was 0xFF283593)
+  Color(0xFF5C4033),  // Warm espresso (was 0xFF4E342E)
+  Color(0xFF1A5C6B),  // Deep petrol (was 0xFF00838F)
 ];
 
 class _CategoryFolderCard extends StatelessWidget {
@@ -283,7 +283,7 @@ class _CategoryFolderCard extends StatelessWidget {
     return ScaleTapWrapper(
       onTap: onTap,
       pressedScale: 0.98,
-      enableHaptics: true,
+      enableHaptics: false,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Container(

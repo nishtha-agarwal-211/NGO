@@ -136,7 +136,7 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
                               ? Icons.repeat
                               : Icons.looks_one_outlined,
                           size: 18,
-                          color: AppTheme.accentColor,
+                          color: AppTheme.secondaryColor,
                         ),
                         const SizedBox(width: 8),
                         Text(type.displayName),
@@ -194,7 +194,7 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: AppTheme.accentColor.withValues(alpha: 0.12),
+              color: AppTheme.dynamicSecondary(context).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
             ),
             child: Text(
@@ -202,7 +202,7 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.accentColor,
+                color: AppTheme.dynamicSecondary(context),
               ),
             ),
           ),
@@ -263,13 +263,13 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: AppTheme.accentColor.withValues(alpha: 0.12),
+                color: AppTheme.dynamicSecondary(context).withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(AppTheme.radiusXLarge),
               ),
               child: Icon(
                 hasFilter ? Icons.search_off : Icons.volunteer_activism_outlined,
                 size: 40,
-                color: AppTheme.accentColor,
+                color: AppTheme.dynamicSecondary(context),
               ),
             ),
             const SizedBox(height: 24),
@@ -305,7 +305,7 @@ class _DonorCard extends StatelessWidget {
     return ScaleTapWrapper(
       onTap: onTap,
       pressedScale: 0.98,
-      enableHaptics: true,
+      enableHaptics: false,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Container(
@@ -319,13 +319,13 @@ class _DonorCard extends StatelessWidget {
               // Avatar
               CircleAvatar(
                 radius: 24,
-                backgroundColor: AppTheme.accentColor.withValues(alpha: 0.12),
+                backgroundColor: AppTheme.dynamicSecondary(context).withValues(alpha: 0.12),
                 child: Text(
                   donor.initials,
                   style: GoogleFonts.inter(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.accentColor,
+                    color: AppTheme.dynamicSecondary(context),
                   ),
                 ),
               ),
@@ -399,11 +399,11 @@ class _DonorCard extends StatelessWidget {
 
   Widget _buildTypeBadge(BuildContext context) {
     final isRecurring = donor.donorType == DonorType.recurring;
-    final badgeColor = isRecurring ? AppTheme.accentColor : AppTheme.dynamicTextSecondary(context);
+    final badgeColor = isRecurring ? AppTheme.dynamicSecondary(context) : AppTheme.dynamicTextSecondary(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: (isRecurring ? AppTheme.accentColor : AppTheme.dynamicBorder(context)).withValues(alpha: 0.12),
+        color: (isRecurring ? AppTheme.dynamicSecondary(context) : AppTheme.dynamicBorder(context)).withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
       ),
       child: Row(

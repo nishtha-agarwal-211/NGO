@@ -109,15 +109,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
               ),
               background: Container(
                 decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      AppTheme.primaryColor,
-                      AppTheme.primaryDark,
-                      AppTheme.accentColor,
-                    ],
-                  ),
+                  gradient: AppTheme.primaryGradient,
                 ),
                 child: Center(
                   child: Column(
@@ -341,7 +333,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
           Icons.volunteer_activism,
           donationsAsync.valueOrNull?.length.toString() ?? '—',
           'Donations',
-          AppTheme.accentColor,
+          AppTheme.secondaryColor,
         ),
         const SizedBox(width: 10),
         _statChip(
@@ -591,7 +583,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
       ),
       child: Row(
         children: [
-          Icon(_donationTypeIcon(d.donationType), size: 18, color: AppTheme.accentColor),
+          Icon(_donationTypeIcon(d.donationType), size: 18, color: AppTheme.secondaryColor),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -610,10 +602,10 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: AppTheme.accentColor.withValues(alpha: 0.12),
+              color: AppTheme.secondaryColor.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
             ),
-            child: Text(d.donationType.displayName, style: GoogleFonts.inter(fontSize: 11, color: AppTheme.accentColor, fontWeight: FontWeight.w600)),
+            child: Text(d.donationType.displayName, style: GoogleFonts.inter(fontSize: 11, color: AppTheme.secondaryColor, fontWeight: FontWeight.w600)),
           ),
           if (widget.isAdmin) ...[
             const SizedBox(width: 8),

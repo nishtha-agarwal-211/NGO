@@ -675,12 +675,12 @@ class _PhotoGridTile extends StatelessWidget {
                   imageUrl: photo.displayUrl,
                   fit: BoxFit.cover,
                   placeholder: (context, url) => Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
+                    baseColor: AppTheme.shimmerBase(context),
+                    highlightColor: AppTheme.shimmerHighlight(context),
                     child: Container(color: Colors.white),
                   ),
                   errorWidget: (context, url, error) => Container(
-                    color: Colors.grey[900],
+                    color: AppTheme.shimmerBase(context),
                     child: Icon(
                       photo.isVideo ? Icons.videocam : Icons.broken_image,
                       color: Colors.white70,
@@ -690,7 +690,7 @@ class _PhotoGridTile extends StatelessWidget {
                 )
               else
                 Container(
-                  color: Colors.grey[900],
+                  color: AppTheme.shimmerBase(context),
                   child: const Center(
                     child: Icon(
                       Icons.play_circle_fill,

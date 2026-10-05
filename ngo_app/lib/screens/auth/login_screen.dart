@@ -141,13 +141,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             colors: isDark
                 ? const [
                     AppTheme.darkScaffoldBg,
-                    Color(0xFF0D1428),
+                    Color(0xFF181D50),
                     AppTheme.darkSurface,
                   ]
                 : const [
                     AppTheme.primaryDark,
                     AppTheme.primaryColor,
-                    Color(0xFF283593),
+                    Color(0xFF1A3B8E),
                   ],
           ),
         ),

@@ -390,7 +390,7 @@ class _EventFolderBody extends StatelessWidget {
 
   Color get _headerColor {
     switch (project.status) {
-      case ProjectStatus.active: return const Color(0xFF8B1A1A);
+      case ProjectStatus.active: return AppTheme.statusActiveColor;
       case ProjectStatus.completed: return AppTheme.primaryColor;
       case ProjectStatus.paused: return AppTheme.warningColor;
     }
@@ -465,7 +465,7 @@ class _DateFolderTile extends StatelessWidget {
     return ScaleTapWrapper(
       onTap: onTap,
       pressedScale: 0.98,
-      enableHaptics: true,
+      enableHaptics: false,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Container(
@@ -541,7 +541,7 @@ class _DateFolderTile extends StatelessWidget {
                           _infoChip(
                             context,
                             '${event.beneficiaryCount} served',
-                            color: AppTheme.accentColor,
+                            color: AppTheme.infoAccent,
                             icon: Icons.groups_outlined,
                           ),
                         ],
@@ -601,7 +601,7 @@ class _DateFolderTile extends StatelessWidget {
 
   Color _statusColor(EventStatus status) {
     switch (status) {
-      case EventStatus.upcoming: return const Color(0xFF1565C0);
+      case EventStatus.upcoming: return AppTheme.primaryColor;
       case EventStatus.completed: return AppTheme.successColor;
       case EventStatus.cancelled: return AppTheme.errorColor;
     }

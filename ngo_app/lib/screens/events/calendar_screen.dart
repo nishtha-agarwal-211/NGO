@@ -145,7 +145,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   color: AppTheme.errorColor,
                 ),
                 markerDecoration: const BoxDecoration(
-                  color: AppTheme.accentColor,
+                  color: AppTheme.infoAccent,
                   shape: BoxShape.circle,
                 ),
                 markersMaxCount: 3,
@@ -223,7 +223,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   decoration: BoxDecoration(
                     color: selectedEvents.isEmpty
                         ? AppTheme.dynamicTextHint(context).withValues(alpha: 0.15)
-                        : AppTheme.accentColor.withValues(alpha: 0.15),
+                        : AppTheme.infoAccent.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                   ),
                   child: Text(
@@ -233,7 +233,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                       fontWeight: FontWeight.w700,
                       color: selectedEvents.isEmpty
                           ? AppTheme.dynamicTextHint(context)
-                          : AppTheme.accentColor,
+                          : AppTheme.infoAccent,
                     ),
                   ),
                 ),
@@ -280,7 +280,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Add Event'),
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.accentColor,
+              foregroundColor: AppTheme.infoAccent,
             ),
           ),
         ],
@@ -298,6 +298,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     return ScaleTapWrapper(
       onTap: () => context.push('/events/${event.id}'),
       pressedScale: 0.98,
+      enableHaptics: false,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(14),
