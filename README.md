@@ -13,6 +13,7 @@
   <a href="https://supabase.com"><img src="https://img.shields.io/badge/Supabase-PostgreSQL%20BaaS-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase"></a>
   <a href="https://drift.simonbinder.eu"><img src="https://img.shields.io/badge/Drift-Offline%20SQLite-00599C?style=for-the-badge&logo=sqlite&logoColor=white" alt="Drift"></a>
   <a href="https://riverpod.dev"><img src="https://img.shields.io/badge/State-Riverpod%202.x-0468D7?style=for-the-badge&logo=dart&logoColor=white" alt="Riverpod"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Tests-13%20Passing-brightgreen?style=for-the-badge&logo=flutter&logoColor=white" alt="Tests"></a>
   <a href="#"><img src="https://img.shields.io/badge/Hosting%20Cost-%240%2Fmo%20Free%20Tier-brightgreen?style=for-the-badge&logo=googlecloud&logoColor=white" alt="Free Hosting"></a>
 </p>
 
@@ -20,7 +21,9 @@
   <a href="#-overview">Overview</a> •
   <a href="#-key-features">Features</a> •
   <a href="#-system-architecture">Architecture</a> •
+  <a href="#-data-model--entity-relations">Data Model</a> •
   <a href="#-tech-stack">Tech Stack</a> •
+  <a href="#-repository-structure">Repository Structure</a> •
   <a href="#-getting-started">Getting Started</a> •
   <a href="#-zero-cost-breakdown">Zero-Cost Matrix</a> •
   <a href="#-roadmap">Roadmap</a>
@@ -37,11 +40,13 @@
 Many non-profits operate with high passion but fragmented tooling — juggling contact details across **spreadsheets**, coordinating events over **WhatsApp groups**, storing event photos on **personal mobile devices**, and losing track of historical press coverage.
 
 NGO Manager consolidates these critical workflows into a **single, unified, intuitive hub**:
-- 📱 **Centralized Member & Volunteer Directory** with automated birthday & anniversary outreach and instant CSV exporting.
+- 📱 **Centralized Member & Volunteer Directory** with automated birthday & anniversary outreach, role assignment, and instant CSV exporting.
 - 💳 **Donor Intelligence & Automatic Contribution Tracking** built directly into event logging workflows with automated WhatsApp receipts.
-- 🔁 **Recurring Drive & Campaign Management** (e.g., Weekly Wednesday Food Drives, Education Aid).
-- 📸 **Offline Photo & Documentation Vault** auto-tagged by event and compressed for cloud storage.
-- 📰 **Public Media & Press Archive** embedding YouTube coverage and physical newspaper clippings.
+- 🔁 **Recurring Drive & Campaign Management** (e.g., Weekly Wednesday Food Drives, Education Aid) with calendar integration and attendance records.
+- 📸 **Offline Photo & Documentation Vault** auto-tagged by event, compressed client-side, with multi-selection batch management and background sync.
+- 📰 **Public Media & Press Archive** embedding YouTube coverage and physical newspaper clippings with public-safe read permissions.
+- 👤 **Admin Profile & Adaptive System Theming** supporting full Material 3 Dark and Light modes, account inspection, and secure session management.
+- 🔒 **Hardened Security & Search Sanitization** with PostgREST query injection prevention (`SearchUtils`), Supabase Security Advisor RLS hardening, and isolated SQL execution contexts.
 - ⚡ **Optimized Single RPC Performance** fetching complete dashboard analytics in 1 network round-trip.
 - 💰 **100% Free Infrastructure** designed to run seamlessly on standard cloud free tiers without any ongoing hosting overhead.
 
@@ -51,14 +56,16 @@ NGO Manager consolidates these critical workflows into a **single, unified, intu
 
 | Feature Module | Description & Capabilities |
 | :--- | :--- |
-| **📊 Smart Dashboard** | At-a-glance real-time analytics powered by a single Postgres RPC (`get_dashboard_stats`): total members, active donors, monthly donation totals, upcoming events calendar, and quick-action 7-day birthday/anniversary widgets. |
-| **👥 Member Directory & Celebrations** | Searchable member catalog with contact info, roles, join dates, **CSV Exporting (`ExportUtils`)**, and **one-tap personalized WhatsApp outreach** for birthdays & anniversaries (`CommunicationUtils`). |
+| **📊 Smart Dashboard** | At-a-glance real-time analytics powered by a single Postgres RPC (`get_dashboard_stats`): total members, active donors, monthly donation totals, upcoming events calendar, and quick-action 7-day birthday/anniversary celebration cards. |
+| **👥 Member Directory & Celebrations** | Searchable member catalog with contact info, roles, join dates, **CSV Exporting (`ExportUtils`)**, and **one-tap personalized WhatsApp outreach** for birthdays & wedding anniversaries (`CommunicationUtils`). |
 | **💰 Donor Intelligence** | Auto-registers new donors during field event logging. Tracks lifetime contribution history, donation types (*Cash, Kind, Service*), linked campaign drives, CSV exports, duplicate checks, and sends instant **WhatsApp donation receipts**. |
-| **📋 Project & Event Tracking** | Supports both **Recurring Drives** (auto-generating weekly event instances) and **Ongoing Campaigns** (e.g., Medical Aid). Tracks volunteer attendance, beneficiary count, expenses, and notes. |
-| **📸 Event Photo Vault** | In-field camera photo capture auto-linked to specific project drives. Client-side image compression algorithm reduces payload size before background cloud sync. |
+| **📋 Project & Event Tracking** | Supports both **Recurring Drives** (auto-generating weekly event instances with custom recurrence times) and **Ongoing Campaigns** (e.g., Medical Aid). Tracks volunteer attendance, beneficiary count, expenses, and notes. |
+| **📸 Event Photo Vault & Batch Actions** | In-field camera capture auto-linked to drives. Client-side image compression with thumbnail generation, multi-image batch selection, bulk deletion, and bucket tracking (`PhotoService`). |
 | **📰 Press & Media Archive** | Interactive showcase of external press coverage. Supports embedded **YouTube Video Players** and high-resolution **Newspaper Clippings** with read-only public access. |
+| **👤 Admin Profile & System Theming** | Dedicated profile hub featuring administrator credentials, organization information, dynamic **Dark Mode / Light Mode** switching, and secure sign-out. |
 | **⚡ Offline-First Architecture** | Full offline support using **Drift (SQLite)**. Volunteers log ground activity in low-connectivity zones; background workers sync queued changes once connectivity returns. |
-| **🛡 Friendly Error Handling** | Standardized error normalization (`ErrorUtils`) mapping raw exceptions to friendly user-facing feedback without leaking internal details. |
+| **🛡 Hardened Security & Error Handling** | PostgREST filter injection protection (`SearchUtils`), Supabase Security Advisor hardening with explicit search paths, and standardized friendly error normalization (`ErrorUtils`). |
+| **✨ Tactile Polish & Micro-Interactions** | Tactile touch micro-interactions (`ScaleTapWrapper`), standard empty state illustrations (`EmptyStateWidget`), error recovery banners (`ErrorStateWidget`), and structured section headers (`FormSectionHeader`). |
 
 ---
 
@@ -69,14 +76,16 @@ NGO Manager utilizes a clean, decoupled architecture separating client-side offl
 ```mermaid
 graph TD
     subgraph Client Layer [Flutter App - Mobile & Web]
-        UI[Material Design 3 UI & Screens]
+        UI[Material Design 3 UI - Light & Dark Modes]
         RP[Riverpod State Management]
-        Router[GoRouter Navigation]
-        Util[Communication & CSV Export Utils]
+        Router[GoRouter Navigation & Auth Guard]
+        Util[Communication, Search & CSV Export Utils]
+        Widgets[ScaleTap, EmptyState & ErrorState Widgets]
         
         UI --> RP
         RP --> Router
         UI --> Util
+        UI --> Widgets
     end
 
     subgraph Offline Engine [Local Persistence & Workers]
@@ -91,14 +100,16 @@ graph TD
 
     subgraph Cloud Infrastructure [Supabase BaaS - $0/mo]
         Auth[Supabase Auth Engine]
-        DB[(PostgreSQL Relational DB)]
-        RPC[Single RPC get_dashboard_stats]
-        Storage[Supabase Object Storage]
+        DB[(PostgreSQL Relational DB - Migrations 001-007)]
+        RPC[Single RPC get_dashboard_stats & Celebrations]
+        Storage[Supabase Object Storage - Media & Clippings]
+        Sec[RLS Policies & Security Advisor Hardened Functions]
 
         RP <-->|HTTPS / REST API| Auth
         RP <-->|Single Round-Trip| RPC
         Drift <-->|Sync Engine| DB
         Comp -->|Optimized Upload| Storage
+        DB --- Sec
     end
 ```
 
@@ -108,14 +119,22 @@ graph TD
 
 ```mermaid
 erDiagram
+    PROFILE {
+        uuid id PK
+        string role "admin / volunteer / member"
+        uuid member_id FK
+    }
+
     MEMBER {
         uuid id PK
         string name
         string mobile
         string email
-        date dob
-        date anniversary
+        string photo_url
+        date date_of_birth
+        date wedding_anniversary
         string role
+        boolean is_active
     }
 
     DONOR {
@@ -123,22 +142,33 @@ erDiagram
         string name
         string mobile
         string email
-        string donor_type
+        string donor_type "one_time / recurring"
     }
 
     PROJECT {
         uuid id PK
         string name
-        string type "Recurring / Campaign"
-        string status "Active / Completed"
+        string type "recurring / ongoing"
+        string status "active / completed / paused"
+        time recurrence_end_time
     }
 
     EVENT {
         uuid id PK
         uuid project_id FK
         date event_date
+        time event_end_time
         int beneficiary_count
         string location
+        string status
+    }
+
+    EVENT_VOLUNTEER {
+        uuid event_id PK, FK
+        uuid member_id PK, FK
+        double hours_contributed
+        string role
+        string notes
     }
 
     DONATION {
@@ -147,7 +177,7 @@ erDiagram
         uuid project_id FK
         uuid event_id FK
         double amount
-        string donation_type
+        string donation_type "cash / kind / service"
     }
 
     PHOTO {
@@ -155,18 +185,22 @@ erDiagram
         uuid event_id FK
         string photo_url
         string thumbnail_url
+        string bucket_name
     }
 
     NEWS_ITEM {
         uuid id PK
         string title
         string source_name
-        string news_type "Article / Video"
+        string news_type "article / video"
         string youtube_url
         string clipping_url
     }
 
+    PROFILE ||--o| MEMBER : "links"
     PROJECT ||--o{ EVENT : "generates"
+    EVENT ||--o{ EVENT_VOLUNTEER : "records"
+    MEMBER ||--o{ EVENT_VOLUNTEER : "participates"
     EVENT ||--o{ DONATION : "logs"
     DONOR ||--o{ DONATION : "contributes"
     PROJECT ||--o{ DONATION : "funds"
@@ -180,14 +214,16 @@ erDiagram
 ### Frontend & Core
 - **Framework:** [Flutter 3.x](https://flutter.dev) (Dart 3.x) — Cross-platform support (Android, Web, iOS).
 - **State Management:** [Flutter Riverpod 2.x](https://riverpod.dev) — Code-generated reactive dependency injection & state binding.
-- **Routing:** [GoRouter](https://pub.dev/packages/go_router) — Declarative route management with deep linking capabilities.
-- **Design System:** Material Design 3, Google Fonts (Inter/Outfit), Shimmer loading, Staggered Animations.
-- **Export & Sharing:** [share_plus](https://pub.dev/packages/share_plus) + [path_provider](https://pub.dev/packages/path_provider) for CSV file exports.
-- **Outreach & Communication:** [url_launcher](https://pub.dev/packages/url_launcher) for WhatsApp, SMS, and Direct Calls.
+- **Routing:** [GoRouter](https://pub.dev/packages/go_router) — Declarative routing with auth state redirects and deep linking.
+- **Design System:** Material Design 3, System Dark & Light theme modes (`theme.dart`), Google Fonts (Outfit), Shimmer loading, `ScaleTapWrapper` micro-animations.
+- **Data & Sanitization:** `SearchUtils` PostgREST filter escaping, CSV exporting via `share_plus` + `path_provider`.
+- **Outreach & Communication:** [url_launcher](https://pub.dev/packages/url_launcher) for WhatsApp, SMS, and Direct Phone calls.
+- **Automated Testing:** Test suite covering data models, serializations, copyWith logic, phone formatting, and widget shells.
 
 ### Offline & Backend Services
 - **Cloud Backend:** [Supabase](https://supabase.com) — Managed PostgreSQL database, Row Level Security, Auth & Object Storage.
-- **RPC Query Optimization:** Single-trip Postgres RPC function (`get_dashboard_stats`).
+- **RPC Query Optimization:** Single-trip Postgres RPC functions (`get_dashboard_stats`, `get_upcoming_birthdays`, `get_upcoming_anniversaries`).
+- **Security Advisor Hardened:** Parameterized search paths (`SET search_path = ''`), revoked anon execution on security-definer routines, and verified RLS.
 - **Offline Engine:** [Drift](https://drift.simonbinder.eu) (SQLite) — Reactive local database with offline sync queues.
 - **Background Tasks:** [Workmanager](https://pub.dev/packages/workmanager) — Native background process orchestration.
 - **Media Optimization:** `image_picker` + `flutter_image_compress` + `cached_network_image`.
@@ -200,22 +236,32 @@ erDiagram
 ngo/
 ├── ngo_app/                       # Main Flutter Application
 │   ├── lib/
-│   │   ├── main.dart              # Application Entrypoint
+│   │   ├── main.dart              # Application Entrypoint & Startup Checks
 │   │   ├── config/                # Global Theme, Routes & Supabase Config
-│   │   │   ├── constants.dart
-│   │   │   ├── router.dart
-│   │   │   ├── supabase_config.dart
-│   │   │   └── theme.dart
-│   │   ├── models/                # Freezed & JSON Serializable Data Models
+│   │   │   ├── constants.dart     # UI & App Constants
+│   │   │   ├── router.dart        # Route Table & Auth Guards
+│   │   │   ├── supabase_config.dart # Backend URL & Anon Credentials
+│   │   │   └── theme.dart         # Material 3 Light/Dark Themes & Color Palette
+│   │   ├── models/                # Immutable & JSON Serializable Data Models
+│   │   │   ├── donation.dart
+│   │   │   ├── donor.dart
+│   │   │   ├── enums.dart
+│   │   │   ├── event.dart
+│   │   │   ├── event_volunteer.dart
+│   │   │   ├── member.dart
+│   │   │   ├── news_item.dart
+│   │   │   ├── photo.dart
+│   │   │   └── project.dart
 │   │   ├── screens/               # Feature Views & UI Layouts
-│   │   │   ├── auth/              # Admin Authentication
-│   │   │   ├── dashboard/         # Analytics & Quick Widgets
-│   │   │   ├── members/           # Member Directory & Outreach
-│   │   │   ├── donors/            # Donor Ledger & Profiles
-│   │   │   ├── projects/          # Drives & Campaign List
-│   │   │   ├── events/            # In-field Event Tracker
-│   │   │   ├── photos/            # Photo Galleries
-│   │   │   └── news/              # Press Coverage Archive
+│   │   │   ├── auth/              # Admin Login
+│   │   │   ├── dashboard/         # Real-time Analytics & Celebration Cards
+│   │   │   ├── members/           # Member Directory, Profiles & Outreach
+│   │   │   ├── donors/            # Donor Ledger, Contributions & Receipts
+│   │   │   ├── projects/          # Drives & Campaign Directory
+│   │   │   ├── events/            # In-field Event Tracker & Calendar View
+│   │   │   ├── photos/            # Photo Gallery & Batch Operations
+│   │   │   ├── news/              # Press Coverage & Media Archive
+│   │   │   └── profile/           # Admin Profile, System Theming & Sign-out
 │   │   ├── services/              # API Clients, Offline Sync & Logic Layer
 │   │   │   ├── auth_service.dart
 │   │   │   ├── background_worker.dart
@@ -230,16 +276,35 @@ ngo/
 │   │   ├── utils/                 # Utility Handlers
 │   │   │   ├── communication_utils.dart # WhatsApp, Call, SMS shortcuts
 │   │   │   ├── error_utils.dart         # Friendly exception formatting
-│   │   │   └── export_utils.dart        # CSV Member & Donor Exporting
-│   │   └── widgets/               # Reusable Glassmorphic & UI Components
-│   ├── test/                      # Unit & Service Test Suites
+│   │   │   ├── export_utils.dart        # CSV Member & Donor Exporting
+│   │   │   └── search_utils.dart        # PostgREST query sanitization
+│   │   └── widgets/               # Reusable UI & Layout Components
+│   │       ├── app_shell.dart           # Persistent Bottom Nav & Shell
+│   │       ├── empty_state_widget.dart  # Illustrated Empty States
+│   │       ├── error_state_widget.dart  # Graceful Error & Retry Widget
+│   │       ├── form_section_header.dart # Clean Form Section Dividers
+│   │       ├── offline_banner.dart      # Network Connectivity Indicator
+│   │       ├── scale_tap_wrapper.dart   # Micro-animation Tap Response
+│   │       ├── shimmer_widgets.dart     # Skeleton Loading Components
+│   │       └── volunteer_picker.dart    # Multi-select Volunteer Modal
+│   ├── test/                      # Unit & Widget Test Suites
+│   │   ├── models/
+│   │   │   └── model_test.dart          # Enum & Model Serialization Tests
+│   │   ├── utils/
+│   │   │   └── communication_utils_test.dart # Phone formatting & sanitization
+│   │   └── widget_test.dart             # Root App & Navigation Shell Tests
 │   └── pubspec.yaml               # Package Dependencies & Assets Manifest
 │
 ├── supabase/                      # Cloud Database Configuration & Migrations
 │   ├── migrations/
-│   │   ├── 001_initial_schema.sql # Core PostgreSQL Relational Schema
-│   │   └── 002_add_video_support.sql # Video Media Support Patch
-│   └── storage_policies.sql       # RLS & Storage Bucket Security Policies
+│   │   ├── 001_initial_schema.sql       # Core PostgreSQL Schema & RLS
+│   │   ├── 002_add_video_support.sql    # Video URL Media Support Patch
+│   │   ├── 003_birthday_anniversary_rpc.sql # Server-side Celebration RPCs
+│   │   ├── 004_dashboard_stats_rpc.sql  # Single-trip Dashboard Metrics RPC
+│   │   ├── 005_add_bucket_name.sql      # Multi-bucket Storage Support
+│   │   ├── 006_schema_fixes.sql         # Recurrence Times & Leap-year Math
+│   │   └── 007_security_advisor_fixes.sql # Security Advisor Hardening
+│   └── storage_policies.sql       # Media & Storage Bucket Security Policies
 │
 ├── docs/                          # Documentation Assets & Screenshots
 │   └── assets/
@@ -271,10 +336,15 @@ cd ngo
 
 #### 2. Configure Supabase Cloud Backend
 1. Log into your [Supabase Console](https://app.supabase.com) and create a new project.
-2. Navigate to the **SQL Editor** tab and execute the migration files in sequence:
+2. Navigate to the **SQL Editor** tab and execute the migration files in numbered order:
    - `supabase/migrations/001_initial_schema.sql`
    - `supabase/migrations/002_add_video_support.sql`
-3. Execute `supabase/storage_policies.sql` to establish security rules for media buckets.
+   - `supabase/migrations/003_birthday_anniversary_rpc.sql`
+   - `supabase/migrations/004_dashboard_stats_rpc.sql`
+   - `supabase/migrations/005_add_bucket_name.sql`
+   - `supabase/migrations/006_schema_fixes.sql`
+   - `supabase/migrations/007_security_advisor_fixes.sql`
+3. Execute `supabase/storage_policies.sql` to establish security rules for media buckets (`photos`, `press_clippings`).
 4. Retrieve your **Project URL** and **Anon Key** from `Project Settings -> API`.
 
 #### 3. Set Up Environment Credentials
@@ -286,7 +356,7 @@ abstract class SupabaseConfig {
 }
 ```
 
-#### 4. Install Dependencies & Build Code
+#### 4. Install Dependencies, Generate Code & Run Tests
 ```bash
 cd ngo_app
 
@@ -295,6 +365,9 @@ flutter pub get
 
 # Generate immutable models & Riverpod code
 dart run build_runner build --delete-conflicting-outputs
+
+# Run automated unit and widget test suite
+flutter test
 ```
 
 #### 5. Launch the Application
@@ -335,7 +408,14 @@ NGO Manager is meticulously engineered to fit **100% inside free tier allowances
   - [x] Client-side photo compression & automated thumbnail creation.
   - [x] **CSV Member & Donor Record Exporting (`ExportUtils`)**.
   - [x] **Automated Personalized WhatsApp Outreach (Birthdays, Anniversaries, Donation Receipts)**.
-  - [x] **Single RPC Performance Optimization (`get_dashboard_stats`)**.
+  - [x] **Single RPC Performance Optimization (`get_dashboard_stats`, `get_upcoming_birthdays`)**.
+  - [x] **Admin Profile Screen & Session Management**.
+  - [x] **System Dark & Light Mode Theme Customization**.
+  - [x] **Photo Gallery Batch Selection & Deletion**.
+  - [x] **PostgREST Query Sanitization (`SearchUtils`) & SQL Injection Prevention**.
+  - [x] **Supabase Security Advisor Hardening (Search Paths & Function Privileges)**.
+  - [x] **Standardized Empty & Error State Widgets with Micro-interactions (`ScaleTapWrapper`)**.
+  - [x] **Automated Unit & Widget Test Suites**.
 - [ ] **v2.0 (Upcoming Release)**
   - [ ] Interactive Visual Analytics & Charts view in Dashboard.
   - [ ] Granular Multi-Role Permissions (Admin, Coordinator, Field Volunteer).
