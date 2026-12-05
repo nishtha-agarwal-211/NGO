@@ -158,7 +158,7 @@ class _StatsGrid extends ConsumerWidget {
                   child: _StatCard(
                     title: 'Members',
                     icon: Icons.people_outline,
-                    color: AppTheme.primaryColor,
+                    color: AppTheme.dynamicPrimary(context),
                     value: stats.memberCount,
                     onTap: () => context.go(AppRoutes.members),
                     compact: true,
@@ -170,7 +170,7 @@ class _StatsGrid extends ConsumerWidget {
                     child: _StatCard(
                       title: 'Donors',
                       icon: Icons.volunteer_activism_outlined,
-                      color: AppTheme.secondaryColor,
+                      color: AppTheme.dynamicSecondary(context),
                       value: stats.donorCount,
                       onTap: () => context.go(AppRoutes.donors),
                       compact: true,
@@ -182,7 +182,7 @@ class _StatsGrid extends ConsumerWidget {
                   child: _StatCard(
                     title: 'Projects',
                     icon: Icons.folder_outlined,
-                    color: AppTheme.primaryColor,
+                    color: AppTheme.dynamicPrimary(context),
                     value: stats.activeProjectCount,
                     onTap: () => context.go(AppRoutes.projects),
                     compact: true,
@@ -580,7 +580,9 @@ class _EventCard extends StatelessWidget {
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: daysUntil == 0
-                          ? AppTheme.secondaryDark
+                          ? (Theme.of(context).brightness == Brightness.dark
+                              ? AppTheme.darkSecondary
+                              : AppTheme.secondaryDark)
                           : primary,
                     ),
                   ),
@@ -733,7 +735,11 @@ class _UpcomingBirthdaysSection extends ConsumerWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: days == 0 ? AppTheme.secondaryDark : primary,
+                      color: days == 0
+                          ? (Theme.of(context).brightness == Brightness.dark
+                              ? AppTheme.darkSecondary
+                              : AppTheme.secondaryDark)
+                          : primary,
                     ),
                   ),
                 ),
