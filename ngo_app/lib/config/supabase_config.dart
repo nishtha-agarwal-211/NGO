@@ -52,8 +52,13 @@ class SupabaseConfig {
   static String eventThumbnailPath(String projectId, String eventId, String photoId) =>
       'projects/$projectId/events/$eventId/thumbnails/$photoId.jpg';
 
-  static String eventVideoPath(String projectId, String eventId, String videoId) =>
-      'projects/$projectId/events/$eventId/videos/$videoId.mp4';
+  static String eventVideoPath(
+    String projectId,
+    String eventId,
+    String videoId, [
+    String extension = 'mp4',
+  ]) =>
+      'projects/$projectId/events/$eventId/videos/$videoId.$extension';
 
   static String eventVideoThumbnailPath(String projectId, String eventId, String videoId) =>
       'projects/$projectId/events/$eventId/video-thumbnails/$videoId.jpg';

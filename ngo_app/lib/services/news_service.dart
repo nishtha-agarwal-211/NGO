@@ -7,6 +7,7 @@ import '../models/news_item.dart';
 import '../models/enums.dart';
 import '../config/constants.dart';
 import '../config/supabase_config.dart';
+import '../utils/media_utils.dart';
 import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
@@ -97,7 +98,9 @@ class NewsService {
   /// on both mobile and Flutter Web (no `dart:io` dependency).
   Future<String> uploadClippingImage(String newsId, XFile file) async {
     final storagePath = SupabaseConfig.newsClippingPath(newsId);
-    final bytes = await file.readAsBytes();
+    // Downscale + re-encode on device so clippings stay under the shared
+    // ~400 KB upload budget instead of sending multi-MB camera scans.
+    final bytes = await MediaUtils.compressImage(file);
 
     await _client.storage
         .from(SupabaseConfig.newsClippingsBucket)

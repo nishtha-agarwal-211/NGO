@@ -1,5 +1,6 @@
+import 'dart:io' as io;
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../models/photo.dart';
 import '../config/constants.dart';
 import '../config/supabase_config.dart';
+import '../utils/media_utils.dart';
 import 'auth_service.dart';
 
 /// Service for photo upload, compression, thumbnail generation,
@@ -59,6 +61,12 @@ class PhotoService {
   /// [eventPhotosBucket] because [uploadVideo] may have stored the file
   /// in either bucket depending on server configuration.
   Future<void> deletePhoto(Photo photo) async {
+    // Externally hosted videos (YouTube/Vimeo) have no storage object.
+    if (photo.storagePath.isEmpty || photo.isExternalVideo) {
+      await _client.from(AppConstants.photosTable).delete().eq('id', photo.id);
+      return;
+    }
+
     // Use the stored bucket_name when available; fall back to guessing for
     // legacy rows that predate the bucket_name column.
     final knownBucket = photo.bucketName;
@@ -126,17 +134,23 @@ class PhotoService {
   // ─── Photo / Video Upload ─────────────────────────────────────────────
 
   /// Pick an image from camera or gallery.
+  ///
+  /// The picker only downsizes, it does not do the final encoding: the image
+  /// is compressed once in [uploadPhoto] so quality loss is not doubled.
   Future<XFile?> pickImage({required ImageSource source}) async {
     final picker = ImagePicker();
     return await picker.pickImage(
       source: source,
-      maxWidth: AppConstants.fullImageMaxWidth.toDouble(),
-      maxHeight: AppConstants.fullImageMaxHeight.toDouble(),
-      imageQuality: AppConstants.imageQuality,
+      maxWidth: AppConstants.imageMaxWidth.toDouble(),
+      maxHeight: AppConstants.imageMaxHeight.toDouble(),
+      imageQuality: 100,
     );
   }
 
   /// Pick a video from camera or gallery.
+  ///
+  /// Camera recordings are capped while recording; gallery picks are fully
+  /// validated (size + duration) by [uploadVideo].
   Future<XFile?> pickVideo({required ImageSource source}) async {
     final picker = ImagePicker();
     return await picker.pickVideo(
@@ -149,48 +163,10 @@ class PhotoService {
   Future<List<XFile>> pickMultipleImages() async {
     final picker = ImagePicker();
     return await picker.pickMultiImage(
-      maxWidth: AppConstants.fullImageMaxWidth.toDouble(),
-      maxHeight: AppConstants.fullImageMaxHeight.toDouble(),
-      imageQuality: AppConstants.imageQuality,
+      maxWidth: AppConstants.imageMaxWidth.toDouble(),
+      maxHeight: AppConstants.imageMaxHeight.toDouble(),
+      imageQuality: 100,
     );
-  }
-
-  /// Compress or read image file bytes (with safe web fallback).
-  Future<Uint8List> _getImageBytes(XFile file) async {
-    if (!kIsWeb) {
-      try {
-        final result = await FlutterImageCompress.compressWithFile(
-          file.path,
-          minWidth: AppConstants.fullImageMaxWidth,
-          minHeight: AppConstants.fullImageMaxHeight,
-          quality: AppConstants.imageQuality,
-          format: CompressFormat.jpeg,
-        );
-        if (result != null) return result;
-      } catch (_) {
-        // Fallback to readAsBytes on error
-      }
-    }
-    return await file.readAsBytes();
-  }
-
-  /// Generate thumbnail from image file (with safe web fallback).
-  Future<Uint8List?> _generateThumbnail(XFile file) async {
-    if (!kIsWeb) {
-      try {
-        final result = await FlutterImageCompress.compressWithFile(
-          file.path,
-          minWidth: AppConstants.thumbnailWidth,
-          minHeight: AppConstants.thumbnailHeight,
-          quality: AppConstants.thumbnailQuality,
-          format: CompressFormat.jpeg,
-        );
-        if (result != null) return result;
-      } catch (_) {
-        // Fallback
-      }
-    }
-    return null;
   }
 
   /// Upload a photo: compress, generate thumbnail, upload to storage, insert DB row.
@@ -205,11 +181,10 @@ class PhotoService {
     final storagePath = SupabaseConfig.eventPhotoPath(projectId, eventId, photoId);
     final thumbnailStoragePath = SupabaseConfig.eventThumbnailPath(projectId, eventId, photoId);
 
-    // Compress or read original image bytes
-    final compressedBytes = await _getImageBytes(file);
-
-    // Generate thumbnail
-    final thumbnailBytes = await _generateThumbnail(file);
+    // Compress + downscale on device, then generate the list thumbnail from
+    // the same source. Both calls are bounded by AppConstants image limits.
+    final compressedBytes = await MediaUtils.compressImage(file);
+    final thumbnailBytes = await MediaUtils.generateThumbnail(file);
 
     // Upload original
     await _client.storage
@@ -252,78 +227,186 @@ class PhotoService {
 
     // Insert database record
     final userId = _client.auth.currentUser?.id;
-    final response = await _client
-        .from(AppConstants.photosTable)
-        .insert({
-          'event_id': eventId,
-          'storage_path': storagePath,
-          'thumbnail_path': thumbnailStoragePath,
-          'url': url,
-          'thumbnail_url': thumbnailUrl,
-          'caption': caption,
-          'is_featured': false,
-          'uploaded_by': userId,
-          'media_type': 'photo',
-          'content_type': 'image/jpeg',
-          'bucket_name': SupabaseConfig.eventPhotosBucket,
-        })
-        .select()
-        .single();
+    final response = await _insertPhotoRecord({
+      'event_id': eventId,
+      'storage_path': storagePath,
+      'thumbnail_path': thumbnailStoragePath,
+      'url': url,
+      'thumbnail_url': thumbnailUrl,
+      'caption': caption,
+      'is_featured': false,
+      'uploaded_by': userId,
+      'media_type': 'photo',
+      'content_type': 'image/jpeg',
+      'bucket_name': SupabaseConfig.eventPhotosBucket,
+    });
 
     return Photo.fromJson(response);
   }
 
-  /// Upload a video: upload binary to storage and insert DB row.
+  /// Upload a video: validate limits, upload binary, insert DB row.
+  ///
+  /// Throws [MediaValidationException] with a user-facing message when the
+  /// clip is over the duration or size limit, so callers can surface it
+  /// before any bytes are sent to Supabase.
   Future<Photo> uploadVideo({
     required String eventId,
     required String projectId,
     required XFile videoFile,
     String? caption,
   }) async {
+    final duration = await MediaUtils.validateVideo(videoFile);
+
     final videoId = _uuid.v4();
-    final storagePath = SupabaseConfig.eventVideoPath(projectId, eventId, videoId);
-    final bytes = await videoFile.readAsBytes();
+    final extension = _videoExtension(videoFile);
+    final contentType = _videoContentType(extension);
+    final storagePath = SupabaseConfig.eventVideoPath(
+      projectId,
+      eventId,
+      videoId,
+      extension,
+    );
 
     // Determine bucket (try eventVideosBucket first, fallback to eventPhotosBucket if needed)
     String bucketName = SupabaseConfig.eventVideosBucket;
 
     try {
-      await _client.storage.from(bucketName).uploadBinary(
-            storagePath,
-            bytes,
-            fileOptions: const FileOptions(
-              contentType: 'video/mp4',
-              upsert: true,
-            ),
-          );
+      await _uploadVideoFile(bucketName, storagePath, videoFile, contentType);
     } catch (_) {
       // Fallback to eventPhotosBucket if eventVideosBucket is not configured on server
       bucketName = SupabaseConfig.eventPhotosBucket;
-      await _client.storage.from(bucketName).uploadBinary(
-            storagePath,
-            bytes,
-            fileOptions: const FileOptions(
-              contentType: 'video/mp4',
-              upsert: true,
-            ),
-          );
+      await _uploadVideoFile(bucketName, storagePath, videoFile, contentType);
     }
 
     final url = _client.storage.from(bucketName).getPublicUrl(storagePath);
     final userId = _client.auth.currentUser?.id;
 
+    final response = await _insertPhotoRecord({
+      'event_id': eventId,
+      'storage_path': storagePath,
+      'url': url,
+      'caption': caption,
+      'is_featured': false,
+      'uploaded_by': userId,
+      'media_type': 'video',
+      'content_type': contentType,
+      'video_duration_seconds': duration?.inSeconds,
+      'bucket_name': bucketName,
+    });
+
+    return Photo.fromJson(response);
+  }
+
+  /// Inserts a row into [AppConstants.photosTable], falling back without
+  /// `bucket_name` if the remote schema hasn't applied migration 005 yet.
+  Future<Map<String, dynamic>> _insertPhotoRecord(
+    Map<String, dynamic> row,
+  ) async {
+    try {
+      return await _client
+          .from(AppConstants.photosTable)
+          .insert(row)
+          .select()
+          .single();
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST204' &&
+          row.containsKey('bucket_name') &&
+          e.message.contains('bucket_name')) {
+        final fallbackRow = Map<String, dynamic>.from(row)
+          ..remove('bucket_name');
+        return await _client
+            .from(AppConstants.photosTable)
+            .insert(fallbackRow)
+            .select()
+            .single();
+      }
+      rethrow;
+    }
+  }
+
+  /// Stream a video file to storage where possible.
+  ///
+  /// On mobile the bytes are read from disk by the storage client, so a 25 MB
+  /// clip never sits in RAM; web has no file system access, so it falls back
+  /// to uploading the in-memory bytes.
+  Future<void> _uploadVideoFile(
+    String bucketName,
+    String storagePath,
+    XFile videoFile,
+    String contentType,
+  ) async {
+    final options = FileOptions(contentType: contentType, upsert: true);
+
+    if (!kIsWeb) {
+      await _client.storage
+          .from(bucketName)
+          .upload(storagePath, io.File(videoFile.path), fileOptions: options);
+      return;
+    }
+
+    await _client.storage.from(bucketName).uploadBinary(
+          storagePath,
+          await videoFile.readAsBytes(),
+          fileOptions: options,
+        );
+  }
+
+  /// Lower-case container extension, defaulting to mp4 for extension-less
+  /// picks (camera returns a cache path on some Android devices).
+  static String _videoExtension(XFile file) {
+    final name = file.name.isNotEmpty ? file.name : file.path;
+    final dot = name.lastIndexOf('.');
+    if (dot == -1 || dot == name.length - 1) return 'mp4';
+    final extension = name.substring(dot + 1).toLowerCase();
+    return const {'mp4', 'm4v', 'mov', 'webm'}.contains(extension)
+        ? extension
+        : 'mp4';
+  }
+
+  static String _videoContentType(String extension) {
+    switch (extension) {
+      case 'mov':
+        return 'video/quicktime';
+      case 'webm':
+        return 'video/webm';
+      case 'm4v':
+        return 'video/x-m4v';
+      default:
+        return 'video/mp4';
+    }
+  }
+
+  /// Attach an external YouTube/Vimeo link instead of uploading a file.
+  ///
+  /// This costs zero storage and bandwidth, and the player opens the link in
+  /// the native app/browser. The link is stored in `url` with
+  /// `content_type = 'video/embed'` so it can be deleted without touching
+  /// storage (see [deletePhoto]).
+  Future<Photo> addExternalVideoLink({
+    required String eventId,
+    required String link,
+    String? caption,
+  }) async {
+    final normalized = MediaUtils.normalizeVideoLink(link);
+    if (normalized == null) {
+      throw const MediaValidationException(
+        'Enter a valid YouTube or Vimeo video link.',
+      );
+    }
+
+    final userId = _client.auth.currentUser?.id;
     final response = await _client
         .from(AppConstants.photosTable)
         .insert({
           'event_id': eventId,
-          'storage_path': storagePath,
-          'url': url,
+          'storage_path': '',
+          'thumbnail_url': MediaUtils.externalVideoThumbnailUrl(normalized),
+          'url': normalized,
           'caption': caption,
           'is_featured': false,
           'uploaded_by': userId,
           'media_type': 'video',
-          'content_type': 'video/mp4',
-          'bucket_name': bucketName,
+          'content_type': 'video/embed',
         })
         .select()
         .single();

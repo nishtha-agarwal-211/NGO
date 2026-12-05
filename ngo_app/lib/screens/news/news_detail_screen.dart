@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/news_item.dart';
 import '../../services/news_service.dart';
@@ -313,6 +314,8 @@ class _NewsDetailContent extends ConsumerWidget {
             child: CachedNetworkImage(
               imageUrl: newsItem.youtubeThumbnailUrl!,
               fit: BoxFit.cover,
+              memCacheWidth: AppConstants.detailImageCachePx,
+              maxWidthDiskCache: AppConstants.detailImageCachePx,
               placeholder: (_, __) => Shimmer.fromColors(
                 baseColor: AppTheme.shimmerBase(context),
                 highlightColor: AppTheme.shimmerHighlight(context),
@@ -354,6 +357,8 @@ class _NewsDetailContent extends ConsumerWidget {
       child: CachedNetworkImage(
         imageUrl: newsItem.clippingImageUrl!,
         fit: BoxFit.contain,
+        memCacheWidth: AppConstants.detailImageCachePx,
+        maxWidthDiskCache: AppConstants.detailImageCachePx,
         placeholder: (_, __) => Shimmer.fromColors(
           baseColor: AppTheme.shimmerBase(context),
           highlightColor: AppTheme.shimmerHighlight(context),

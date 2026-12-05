@@ -90,8 +90,12 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
   @override
   Widget build(BuildContext context) {
     final volunteersAsync = ref.watch(eventVolunteersProvider(widget.event.id));
-    final donationsAsync = ref.watch(eventDonationsProvider(widget.event.id));
-    final expensesAsync = ref.watch(eventExpensesProvider(widget.event.id));
+    final donationsAsync = widget.isAdmin
+        ? ref.watch(eventDonationsProvider(widget.event.id))
+        : const AsyncData(<Donation>[]);
+    final expensesAsync = widget.isAdmin
+        ? ref.watch(eventExpensesProvider(widget.event.id))
+        : const AsyncData(<EventExpense>[]);
 
     return Scaffold(
       body: CustomScrollView(
@@ -327,22 +331,24 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
           'Volunteers',
           primary,
         ),
-        const SizedBox(width: 10),
-        _statChip(
-          context,
-          Icons.volunteer_activism,
-          donationsAsync.valueOrNull?.length.toString() ?? '—',
-          'Donations',
-          AppTheme.secondaryColor,
-        ),
-        const SizedBox(width: 10),
-        _statChip(
-          context,
-          Icons.receipt_long,
-          expensesAsync.valueOrNull?.length.toString() ?? '—',
-          'Expenses',
-          AppTheme.secondaryColor,
-        ),
+        if (widget.isAdmin) ...[
+          const SizedBox(width: 10),
+          _statChip(
+            context,
+            Icons.volunteer_activism,
+            donationsAsync.valueOrNull?.length.toString() ?? '—',
+            'Donations',
+            AppTheme.secondaryColor,
+          ),
+          const SizedBox(width: 10),
+          _statChip(
+            context,
+            Icons.receipt_long,
+            expensesAsync.valueOrNull?.length.toString() ?? '—',
+            'Expenses',
+            AppTheme.secondaryColor,
+          ),
+        ],
       ],
     );
   }

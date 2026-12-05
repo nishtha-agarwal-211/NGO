@@ -33,11 +33,14 @@ dependencies:
   flutter_image_compress: ^2.3.0
   cached_network_image: ^3.4.1
 
+  # Video Playback
+  video_player: ^2.9.2
+
   # Network & Connectivity
   connectivity_plus: ^6.1.1
 
   # Background Tasks
-  workmanager: ^0.5.2
+  workmanager: ^0.6.0
 
   # Notifications
   flutter_local_notifications: ^18.0.1
@@ -62,6 +65,9 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^5.0.0
+
+  # Web implementation used to exercise compression in browser tests
+  flutter_image_compress_web: ^0.1.5
 
   # Code Generation
   build_runner: ^2.4.14

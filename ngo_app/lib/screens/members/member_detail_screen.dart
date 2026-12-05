@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/member.dart';
 import '../../models/enums.dart';
@@ -329,6 +330,8 @@ class _MemberDetailBody extends StatelessWidget {
     if (member.photoUrl != null) {
       return CachedNetworkImage(
         imageUrl: member.photoUrl!,
+        memCacheWidth: AppConstants.avatarCachePx * 2,
+        memCacheHeight: AppConstants.avatarCachePx * 2,
         imageBuilder: (context, imageProvider) => CircleAvatar(
           radius: 44,
           backgroundImage: imageProvider,

@@ -17,6 +17,23 @@ class ErrorUtils {
         msg.contains('invalid_credentials')) {
       return 'Invalid email or password. Please try again.';
     }
+    if (msg.contains('user already registered') ||
+        msg.contains('already_registered') ||
+        msg.contains('email already exists')) {
+      return 'An account with this email already exists. Please sign in instead.';
+    }
+    if (msg.contains('weak_password') ||
+        msg.contains('password should be at least')) {
+      return 'Password is too weak. Please use at least 6 characters.';
+    }
+    if (msg.contains('signup_disabled') ||
+        msg.contains('signups not allowed')) {
+      return 'Sign-up is currently disabled. Please contact an administrator.';
+    }
+    if (msg.contains('invalid email') ||
+        msg.contains('unable to validate email')) {
+      return 'Please enter a valid email address.';
+    }
 
     // Network errors
     if (msg.contains('network') ||

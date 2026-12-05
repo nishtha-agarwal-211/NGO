@@ -15,17 +15,38 @@ class AppConstants {
   // Pagination
   static const int defaultPageSize = 20;
 
-  // Image Settings
+  // Image Settings (applied client-side before every upload)
+  //
+  // Images are downscaled to fit inside a 1440x1440 box and re-encoded as
+  // JPEG at [imageQuality]; the compressor then walks quality down until the
+  // file fits within [imageTargetMaxBytes]. This keeps uploads ~200-400 KB
+  // without visible loss, saving both Supabase storage and bandwidth.
+  static const int imageMaxWidth = 1440;
+  static const int imageMaxHeight = 1440;
+  static const int imageQuality = 78;
+  static const int imageTargetMaxBytes = 400 * 1024;
+
+  // Thumbnails stored alongside full-size images
   static const int thumbnailWidth = 300;
   static const int thumbnailHeight = 300;
-  static const int fullImageMaxWidth = 1920;
-  static const int fullImageMaxHeight = 1920;
-  static const int imageQuality = 85;
   static const int thumbnailQuality = 70;
 
+  // Member avatars (square, small, cheap to serve)
+  static const int avatarMaxSize = 512;
+  static const int avatarQuality = 80;
+  static const int avatarTargetMaxBytes = 150 * 1024;
+
+  // Decode sizes in physical pixels for image widgets. Decoding at display
+  // size instead of full resolution keeps scrolling smooth on low-RAM phones.
+  static const int listThumbnailCachePx = 300;   // 70-90px list thumbnails
+  static const int gridThumbnailCachePx = 400;   // 3-column gallery tiles
+  static const int avatarCachePx = 256;          // list / form / profile avatars
+  static const int detailImageCachePx = 1080;    // detail headers and banners
+
   // Video Settings
-  static const int videoMaxDurationSeconds = 120; // 2 minutes max
-  static const int videoMaxSizeMB = 50;           // 50 MB max
+  static const int videoMaxDurationSeconds = 60; // 1 minute max
+  static const int videoMaxSizeMB = 25;          // 25 MB max
+  static const int videoMaxBytes = videoMaxSizeMB * 1024 * 1024;
 
   // Offline Sync
   static const Duration syncInterval = Duration(minutes: 5);

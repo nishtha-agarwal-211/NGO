@@ -129,6 +129,13 @@ class Photo {
   /// Whether this media item is a photo.
   bool get isPhoto => mediaType == MediaType.photo;
 
+  /// Whether this video lives on YouTube/Vimeo instead of Supabase Storage.
+  bool get isExternalVideo =>
+      isVideo && (contentType == 'video/embed' || storagePath.isEmpty);
+
+  /// Whether the built-in player can stream this video directly.
+  bool get isStreamableVideo => isVideo && !isExternalVideo && url.isNotEmpty;
+
   /// Returns the best URL to display (thumbnail for lists, full for detail).
   String get displayUrl => thumbnailUrl ?? url;
 

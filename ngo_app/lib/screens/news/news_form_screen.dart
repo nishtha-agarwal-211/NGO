@@ -1,9 +1,14 @@
+import 'dart:io' as io;
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/news_item.dart';
 import '../../models/enums.dart';
@@ -267,15 +272,7 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                   if (_clippingImageUrl != null)
                     Stack(
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-                          child: Image.network(
-                            _clippingImageUrl!,
-                            height: 150,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
+                        _buildClippingPreview(),
                         Positioned(
                           top: 8,
                           right: 8,
@@ -333,6 +330,52 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
     );
   }
 
+  /// Preview the pending local file without decoding it at full resolution.
+  Widget _buildClippingPreview() {
+    final pending = _pendingClippingFile;
+
+    final Widget image = pending != null
+        ? (kIsWeb
+            ? Image.network(
+                pending.path,
+                height: 150,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              )
+            : Image.file(
+                io.File(pending.path),
+                height: 150,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                cacheWidth: 900,
+                errorBuilder: (_, __, ___) => const SizedBox(
+                  height: 150,
+                  child: Center(child: Icon(Icons.broken_image)),
+                ),
+              ))
+        : CachedNetworkImage(
+            imageUrl: _clippingImageUrl!,
+            height: 150,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            memCacheWidth: 900,
+            maxWidthDiskCache: 900,
+            placeholder: (_, __) => const SizedBox(
+              height: 150,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            errorWidget: (_, __, ___) => const SizedBox(
+              height: 150,
+              child: Center(child: Icon(Icons.broken_image)),
+            ),
+          );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      child: image,
+    );
+  }
+
   Future<void> _pickDate() async {
     final date = await showDatePicker(
       context: context,
@@ -349,8 +392,9 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
     final picker = ImagePicker();
     final xFile = await picker.pickImage(
       source: ImageSource.gallery,
-      maxWidth: 1920,
-      imageQuality: 85,
+      maxWidth: AppConstants.imageMaxWidth.toDouble(),
+      maxHeight: AppConstants.imageMaxHeight.toDouble(),
+      imageQuality: 100,
     );
 
     if (xFile == null) return;

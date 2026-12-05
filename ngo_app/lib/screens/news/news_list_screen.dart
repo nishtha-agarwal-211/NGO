@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../config/router.dart';
 import '../../models/news_item.dart';
@@ -329,6 +330,11 @@ class _NewsCard extends StatelessWidget {
                             ? newsItem.youtubeThumbnailUrl!
                             : newsItem.clippingImageUrl!,
                         fit: BoxFit.cover,
+                        // 90x70 tile: never decode more than list size.
+                        memCacheWidth: AppConstants.listThumbnailCachePx,
+                        memCacheHeight: 233,
+                        maxWidthDiskCache: AppConstants.listThumbnailCachePx,
+                        maxHeightDiskCache: 233,
                         placeholder: (_, __) => Container(
                           color: AppTheme.dynamicBorder(context).withValues(alpha: 0.3),
                         ),

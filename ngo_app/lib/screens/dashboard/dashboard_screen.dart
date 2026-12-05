@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../config/theme.dart';
 import '../../config/router.dart';
 import '../../models/event.dart';
+import '../../services/auth_service.dart';
 import '../../services/dashboard_service.dart';
 import '../../services/member_service.dart';
 import '../../services/event_service.dart';
@@ -143,6 +144,7 @@ class _StatsGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statsAsync = ref.watch(dashboardStatsProvider);
+    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMD),
@@ -162,17 +164,19 @@ class _StatsGrid extends ConsumerWidget {
                     compact: true,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatCard(
-                    title: 'Donors',
-                    icon: Icons.volunteer_activism_outlined,
-                    color: AppTheme.secondaryColor,
-                    value: stats.donorCount,
-                    onTap: () => context.go(AppRoutes.donors),
-                    compact: true,
+                if (isAdmin) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _StatCard(
+                      title: 'Donors',
+                      icon: Icons.volunteer_activism_outlined,
+                      color: AppTheme.secondaryColor,
+                      value: stats.donorCount,
+                      onTap: () => context.go(AppRoutes.donors),
+                      compact: true,
+                    ),
                   ),
-                ),
+                ],
                 const SizedBox(width: 10),
                 Expanded(
                   child: _StatCard(
@@ -184,30 +188,46 @@ class _StatsGrid extends ConsumerWidget {
                     compact: true,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            // Row 2: Events card + Donations card
-            Row(
-              children: [
-                Expanded(
-                  child: _StatCard(
-                    title: 'This Month',
-                    subtitle: 'Events',
-                    icon: Icons.event_outlined,
-                    color: AppTheme.dynamicPrimary(context),
-                    value: stats.thisMonthEvents,
-                    onTap: () => context.push(AppRoutes.calendar),
-                    compact: true,
+                if (!isAdmin) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _StatCard(
+                      title: 'This Month',
+                      subtitle: 'Events',
+                      icon: Icons.event_outlined,
+                      color: AppTheme.dynamicPrimary(context),
+                      value: stats.thisMonthEvents,
+                      onTap: () => context.push(AppRoutes.calendar),
+                      compact: true,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: _DonationStatCard(totalDonations: stats.totalDonations),
-                ),
+                ],
               ],
             ),
+            if (isAdmin) ...[
+              const SizedBox(height: 10),
+              // Row 2: Events card + Donations card
+              Row(
+                children: [
+                  Expanded(
+                    child: _StatCard(
+                      title: 'This Month',
+                      subtitle: 'Events',
+                      icon: Icons.event_outlined,
+                      color: AppTheme.dynamicPrimary(context),
+                      value: stats.thisMonthEvents,
+                      onTap: () => context.push(AppRoutes.calendar),
+                      compact: true,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: _DonationStatCard(totalDonations: stats.totalDonations),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
         loading: () => Column(
@@ -221,14 +241,16 @@ class _StatsGrid extends ConsumerWidget {
                 const Expanded(child: ShimmerCard(height: 90)),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Expanded(child: ShimmerCard(height: 80)),
-                const SizedBox(width: 10),
-                const Expanded(flex: 2, child: ShimmerCard(height: 80)),
-              ],
-            ),
+            if (isAdmin) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Expanded(child: ShimmerCard(height: 80)),
+                  const SizedBox(width: 10),
+                  const Expanded(flex: 2, child: ShimmerCard(height: 80)),
+                ],
+              ),
+            ],
           ],
         ),
         error: (_, __) => Center(

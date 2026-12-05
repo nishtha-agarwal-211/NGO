@@ -7,6 +7,7 @@ import '../models/member.dart';
 import '../models/enums.dart';
 import '../config/constants.dart';
 import '../config/supabase_config.dart';
+import '../utils/media_utils.dart';
 import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
@@ -134,9 +135,12 @@ class MemberService {
   }
 
   /// Upload a member profile photo and return the public URL.
+  ///
+  /// The avatar is downscaled and re-encoded on device (<=512 px, ~150 KB)
+  /// before it reaches Supabase Storage.
   Future<String> uploadProfilePhoto(String memberId, XFile file) async {
     final storagePath = SupabaseConfig.memberPhotoPath(memberId);
-    final bytes = await file.readAsBytes();
+    final bytes = await MediaUtils.compressAvatar(file);
 
     await _client.storage
         .from(SupabaseConfig.memberPhotosBucket)

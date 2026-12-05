@@ -19,9 +19,7 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  int _currentIndex = 0;
-
-  static const _tabs = [
+  static const _adminTabs = [
     '/dashboard',
     '/members',
     '/donors',
@@ -29,25 +27,18 @@ class _AppShellState extends ConsumerState<AppShell> {
     '/news',
   ];
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _updateIndex();
-  }
+  static const _memberTabs = [
+    '/dashboard',
+    '/members',
+    '/projects',
+    '/news',
+  ];
 
-  void _updateIndex() {
-    final location = GoRouterState.of(context).matchedLocation;
-    final index = _tabs.indexWhere((tab) => location.startsWith(tab));
-    if (index != -1 && index != _currentIndex) {
-      setState(() => _currentIndex = index);
-    }
-  }
+  List<String> _tabsFor(bool isAdmin) => isAdmin ? _adminTabs : _memberTabs;
 
-  void _onTabTapped(int index) {
-    if (index != _currentIndex) {
-      setState(() => _currentIndex = index);
-      context.go(_tabs[index]);
-    }
+  int _selectedIndexFor(String location, List<String> tabs) {
+    final index = tabs.indexWhere((tab) => location.startsWith(tab));
+    return index != -1 ? index : 0;
   }
 
   @override
@@ -79,6 +70,10 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   /// Material 3 NavigationBar with indicator pill, filled/outlined icon toggle.
   Widget _buildNavigationBar(bool isAdmin) {
+    final tabs = _tabsFor(isAdmin);
+    final location = GoRouterState.of(context).matchedLocation;
+    final selectedIndex = _selectedIndexFor(location, tabs);
+
     final destinations = <NavigationDestination>[
       const NavigationDestination(
         icon: Icon(Icons.dashboard_outlined),
@@ -90,11 +85,12 @@ class _AppShellState extends ConsumerState<AppShell> {
         selectedIcon: Icon(Icons.people),
         label: 'Members',
       ),
-      const NavigationDestination(
-        icon: Icon(Icons.volunteer_activism_outlined),
-        selectedIcon: Icon(Icons.volunteer_activism),
-        label: 'Donors',
-      ),
+      if (isAdmin)
+        const NavigationDestination(
+          icon: Icon(Icons.volunteer_activism_outlined),
+          selectedIcon: Icon(Icons.volunteer_activism),
+          label: 'Donors',
+        ),
       const NavigationDestination(
         icon: Icon(Icons.folder_outlined),
         selectedIcon: Icon(Icons.folder),
@@ -108,8 +104,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     ];
 
     return NavigationBar(
-      selectedIndex: _currentIndex.clamp(0, destinations.length - 1),
-      onDestinationSelected: _onTabTapped,
+      selectedIndex: selectedIndex,
+      onDestinationSelected: (index) {
+        if (index != selectedIndex) {
+          context.go(tabs[index]);
+        }
+      },
       destinations: destinations,
     );
   }

@@ -497,7 +497,7 @@ class AppTheme {
         foregroundColor: Colors.white,
         elevation: 4,
         highlightElevation: 6,
-        shape: CircleBorder(),
+        shape: StadiumBorder(),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -752,7 +752,7 @@ class AppTheme {
         foregroundColor: Colors.white,
         elevation: 4,
         highlightElevation: 6,
-        shape: const CircleBorder(),
+        shape: const StadiumBorder(),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

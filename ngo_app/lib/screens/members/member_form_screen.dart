@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'dart:io' as io;
 import 'package:flutter/foundation.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/member.dart';
 import '../../models/enums.dart';
@@ -271,19 +273,17 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
         onTap: _pickPhoto,
         child: Stack(
           children: [
-            CircleAvatar(
-              radius: 52,
-              backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.1),
-              backgroundImage: _selectedPhoto != null
-                  ? (kIsWeb
-                      ? NetworkImage(_selectedPhoto!.path)
-                      : FileImage(io.File(_selectedPhoto!.path)) as ImageProvider)
-                  : (_existingPhotoUrl != null
-                      ? NetworkImage(_existingPhotoUrl!) as ImageProvider
-                      : null),
-              child: (_selectedPhoto == null && _existingPhotoUrl == null)
-                  ? Icon(Icons.person, size: 44, color: AppTheme.primaryColor.withValues(alpha: 0.4))
-                  : null,
+            Container(
+              width: 104,
+              height: 104,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppTheme.primaryColor.withValues(alpha: 0.1),
+              ),
+              child: _selectedPhoto == null && _existingPhotoUrl == null
+                  ? _buildAvatarFallback()
+                  : _buildAvatarPreview(),
             ),
             Positioned(
               bottom: 0,
@@ -302,6 +302,59 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Preview avatar at badge resolution so a 12 MP selfie never sits in RAM
+  /// at full size while the form is open.
+  Widget _buildAvatarPreview() {
+    // 104px at 3x DPR = 312 physical pixels, so 512 covers every density.
+    const cacheSize = AppConstants.avatarMaxSize;
+
+    final selected = _selectedPhoto;
+    if (selected != null) {
+      if (kIsWeb) {
+        return Image.network(
+          selected.path,
+          fit: BoxFit.cover,
+          cacheWidth: cacheSize,
+          errorBuilder: (_, __, ___) => _buildAvatarFallback(),
+        );
+      }
+      return Image.file(
+        io.File(selected.path),
+        fit: BoxFit.cover,
+        cacheWidth: cacheSize,
+        errorBuilder: (_, __, ___) => _buildAvatarFallback(),
+      );
+    }
+
+    final existing = _existingPhotoUrl;
+    if (existing != null && existing.isNotEmpty) {
+      return CachedNetworkImage(
+        imageUrl: existing,
+        fit: BoxFit.cover,
+        memCacheWidth: cacheSize,
+        memCacheHeight: cacheSize,
+        placeholder: (_, __) => const Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+        errorWidget: (_, __, ___) => _buildAvatarFallback(),
+      );
+    }
+
+    return _buildAvatarFallback();
+  }
+
+  Widget _buildAvatarFallback() {
+    return Icon(
+      Icons.person,
+      size: 44,
+      color: AppTheme.primaryColor.withValues(alpha: 0.4),
     );
   }
 
@@ -349,9 +402,9 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     final picker = ImagePicker();
     final pickedFile = await picker.pickImage(
       source: source,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 85,
+      maxWidth: AppConstants.avatarMaxSize.toDouble(),
+      maxHeight: AppConstants.avatarMaxSize.toDouble(),
+      imageQuality: 100,
     );
 
     if (pickedFile != null) {

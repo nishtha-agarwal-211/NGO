@@ -31,6 +31,28 @@ class AuthService {
     );
   }
 
+  /// Sign up a new user with email and password.
+  Future<AuthResponse> signUp({
+    required String email,
+    required String password,
+    String? fullName,
+    String? mobile,
+  }) async {
+    final data = <String, dynamic>{};
+    if (fullName != null && fullName.trim().isNotEmpty) {
+      data['full_name'] = fullName.trim();
+    }
+    if (mobile != null && mobile.trim().isNotEmpty) {
+      data['mobile'] = mobile.trim();
+    }
+
+    return await _client.auth.signUp(
+      email: email,
+      password: password,
+      data: data.isNotEmpty ? data : null,
+    );
+  }
+
   /// Sign in with Google OAuth.
   Future<bool> signInWithGoogle() async {
     String? redirectTo;
@@ -226,15 +248,18 @@ final currentUserProvider = Provider<User?>((ref) {
 
 /// Future provider for whether the current user is admin.
 final isAdminProvider = FutureProvider<bool>((ref) async {
+  ref.watch(currentUserProvider);
   return ref.watch(authServiceProvider).isAdmin();
 });
 
 /// Future provider for the current user's role.
 final currentUserRoleProvider = FutureProvider<MemberRole>((ref) async {
+  ref.watch(currentUserProvider);
   return ref.watch(authServiceProvider).getCurrentUserRole();
 });
 
 /// Future provider for current user's profile data.
 final userProfileProvider = FutureProvider<UserProfileData?>((ref) async {
+  ref.watch(currentUserProvider);
   return ref.watch(authServiceProvider).getCurrentUserProfileData();
 });

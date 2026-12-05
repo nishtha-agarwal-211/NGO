@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/auth/login_screen.dart';
+import '../screens/auth/signup_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/members/member_list_screen.dart';
 import '../screens/members/member_detail_screen.dart';
@@ -24,11 +25,13 @@ import '../screens/news/news_detail_screen.dart';
 import '../screens/news/news_form_screen.dart';
 import '../screens/photos/photo_gallery_screen.dart';
 import '../screens/profile/profile_screen.dart';
+import '../services/auth_service.dart';
 import '../widgets/app_shell.dart';
 
 /// Route names for type-safe navigation.
 class AppRoutes {
   static const String login = '/login';
+  static const String signup = '/signup';
   static const String dashboard = '/dashboard';
   static const String profile = '/profile';
   static const String members = '/members';
@@ -63,28 +66,39 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: GoRouterRefreshStream(
       Supabase.instance.client.auth.onAuthStateChange,
     ),
-    redirect: (context, state) {
+    redirect: (context, state) async {
       final session = Supabase.instance.client.auth.currentSession;
       final isLoggedIn = session != null;
-      final isLoginRoute = state.matchedLocation == AppRoutes.login;
+      final isAuthRoute = state.matchedLocation == AppRoutes.login ||
+          state.matchedLocation == AppRoutes.signup;
       final isNewsRoute = state.matchedLocation.startsWith('/news');
 
       // Allow unauthenticated access to news routes (public)
       if (isNewsRoute) return null;
 
       // Redirect to login if not authenticated
-      if (!isLoggedIn && !isLoginRoute) return AppRoutes.login;
+      if (!isLoggedIn && !isAuthRoute) return AppRoutes.login;
 
-      // Redirect away from login if already authenticated
-      if (isLoggedIn && isLoginRoute) return AppRoutes.dashboard;
+      // Redirect away from login/signup if already authenticated
+      if (isLoggedIn && isAuthRoute) return AppRoutes.dashboard;
+
+      // Restrict donor routes to admins only
+      if (isLoggedIn && state.matchedLocation.startsWith(AppRoutes.donors)) {
+        final isAdmin = await ref.read(isAdminProvider.future);
+        if (!isAdmin) return AppRoutes.dashboard;
+      }
 
       return null;
     },
     routes: [
-      // Login (no shell)
+      // Login & Sign Up (no shell)
       GoRoute(
         path: AppRoutes.login,
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.signup,
+        builder: (context, state) => const SignUpScreen(),
       ),
 
       // Main app shell with bottom nav

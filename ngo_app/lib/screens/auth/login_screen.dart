@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../config/router.dart';
 import '../../config/theme.dart';
 import '../../services/auth_service.dart';
 import '../../utils/error_utils.dart';
@@ -404,6 +405,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     ),
                                   ),
                                 ),
+                              ),
+                              const SizedBox(height: AppTheme.spacingMD),
+
+                              // Sign Up Link for first-time users
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'New here?',
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                  TextButton(
+                                    onPressed: _isLoading
+                                        ? null
+                                        : () => context.go(AppRoutes.signup),
+                                    child: Text(
+                                      'Create an account',
+                                      style: GoogleFonts.inter(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

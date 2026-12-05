@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../config/router.dart';
 import '../../models/member.dart';
@@ -421,13 +423,33 @@ class _MemberCard extends StatelessWidget {
     final primary = Theme.of(context).colorScheme.primary;
 
     if (member.photoUrl != null) {
-      return CircleAvatar(
-        radius: 24,
-        backgroundImage: NetworkImage(member.photoUrl!),
-        backgroundColor: primary.withValues(alpha: 0.12),
+      return CachedNetworkImage(
+        imageUrl: member.photoUrl!,
+        // Decode the avatar at badge size instead of full resolution.
+        memCacheWidth: AppConstants.avatarCachePx,
+        memCacheHeight: AppConstants.avatarCachePx,
+        imageBuilder: (context, imageProvider) => CircleAvatar(
+          radius: 24,
+          backgroundImage: imageProvider,
+          backgroundColor: primary.withValues(alpha: 0.12),
+        ),
+        placeholder: (_, __) => CircleAvatar(
+          radius: 24,
+          backgroundColor: primary.withValues(alpha: 0.12),
+          child: const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+        errorWidget: (_, __, ___) => _buildInitialsAvatar(primary),
       );
     }
 
+    return _buildInitialsAvatar(primary);
+  }
+
+  Widget _buildInitialsAvatar(Color primary) {
     return CircleAvatar(
       radius: 24,
       backgroundColor: primary.withValues(alpha: 0.12),

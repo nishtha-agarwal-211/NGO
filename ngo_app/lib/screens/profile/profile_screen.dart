@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../config/router.dart';
 import '../../models/enums.dart';
@@ -15,6 +16,19 @@ import '../../widgets/shimmer_widgets.dart';
 /// and provides option to log out.
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
+
+  Widget _buildInitials(String initials) {
+    return Center(
+      child: Text(
+        initials,
+        style: const TextStyle(
+          fontSize: 32,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -92,22 +106,34 @@ class ProfileScreen extends ConsumerWidget {
                                 ),
                               ],
                             ),
-                            child: CircleAvatar(
-                              radius: 46,
-                              backgroundColor: Colors.white24,
-                              backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                                  ? CachedNetworkImageProvider(photoUrl)
-                                  : null,
-                              child: photoUrl == null || photoUrl.isEmpty
-                                  ? Text(
-                                      initials,
-                                      style: const TextStyle(
-                                        fontSize: 32,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
+                            child: Container(
+                              width: 92,
+                              height: 92,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: const BoxDecoration(
+                                color: Colors.white24,
+                                shape: BoxShape.circle,
+                              ),
+                              child: photoUrl != null && photoUrl.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: photoUrl,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: AppConstants.avatarMaxSize,
+                                      memCacheHeight: AppConstants.avatarMaxSize,
+                                      placeholder: (_, __) => const Center(
+                                        child: SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        ),
                                       ),
+                                      errorWidget: (_, __, ___) =>
+                                          _buildInitials(initials),
                                     )
-                                  : null,
+                                  : _buildInitials(initials),
                             ),
                           ),
                           Container(

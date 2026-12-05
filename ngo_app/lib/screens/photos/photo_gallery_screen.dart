@@ -8,12 +8,15 @@ import 'package:shimmer/shimmer.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/photo.dart';
 import '../../services/photo_service.dart';
 import '../../services/event_service.dart';
 import '../../services/auth_service.dart';
 import '../../utils/error_utils.dart';
+import '../../utils/media_utils.dart';
+import '../../widgets/media_video_player.dart';
 import '../../widgets/shimmer_widgets.dart';
 
 /// Full-screen photo/video gallery for an event.
@@ -238,6 +241,15 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                         child: ListTile(
                           leading: Icon(Icons.photo_library),
                           title: Text('Multiple Photos'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'video_link',
+                        child: ListTile(
+                          leading: Icon(Icons.link),
+                          title: Text('Add Video Link'),
+                          subtitle: Text('YouTube / Vimeo'),
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
@@ -471,6 +483,113 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
           );
         }
         break;
+      case 'video_link':
+        await _addVideoLink();
+        break;
+    }
+  }
+
+  /// Attach a YouTube/Vimeo link — no upload, no storage cost.
+  Future<void> _addVideoLink() async {
+    final controller = TextEditingController();
+    final input = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+        ),
+        title: const Text('Add Video Link'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Paste a YouTube or Vimeo link. Linked videos use no storage or '
+              'bandwidth from your Supabase project.',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                hintText: 'https://www.youtube.com/watch?v=…',
+                prefixIcon: Icon(Icons.link),
+              ),
+              onSubmitted: (value) => Navigator.pop(ctx, value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+
+    if (input == null || input.trim().isEmpty) return;
+
+    final normalized = MediaUtils.normalizeVideoLink(input);
+    if (normalized == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Enter a valid YouTube or Vimeo video link'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      _isUploading = true;
+      _uploadProgress = 0.5;
+      _uploadStatusText = 'Saving video link...';
+    });
+
+    try {
+      await ref.read(photoServiceProvider).addExternalVideoLink(
+            eventId: widget.eventId,
+            link: normalized,
+          );
+      ref.invalidate(eventPhotosProvider(widget.eventId));
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Video link added'),
+            backgroundColor: AppTheme.successColor,
+          ),
+        );
+      }
+    } on MediaValidationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppTheme.errorColor),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ErrorUtils.showErrorSnackBar(context, e);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUploading = false;
+          _uploadProgress = 0;
+          _uploadStatusText = null;
+        });
+      }
     }
   }
 
@@ -498,11 +617,17 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
           ),
         );
       }
+    } on MediaValidationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppTheme.errorColor),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Video upload failed: $e'),
+            content: Text('Video upload failed: ${ErrorUtils.friendlyMessage(e)}'),
             backgroundColor: AppTheme.errorColor,
           ),
         );
@@ -674,6 +799,11 @@ class _PhotoGridTile extends StatelessWidget {
                 CachedNetworkImage(
                   imageUrl: photo.displayUrl,
                   fit: BoxFit.cover,
+                  // Decode at tile size (3-column grid) instead of full res.
+                  memCacheWidth: AppConstants.gridThumbnailCachePx,
+                  memCacheHeight: AppConstants.gridThumbnailCachePx,
+                  maxWidthDiskCache: AppConstants.gridThumbnailCachePx,
+                  maxHeightDiskCache: AppConstants.gridThumbnailCachePx,
                   placeholder: (context, url) => Shimmer.fromColors(
                     baseColor: AppTheme.shimmerBase(context),
                     highlightColor: AppTheme.shimmerHighlight(context),
@@ -909,59 +1039,27 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
               final photo = widget.photos[index];
 
               if (photo.isVideo) {
-                return Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      GestureDetector(
-                        onTap: () => _launchVideo(photo.url),
-                        child: Container(
-                          width: 90,
-                          height: 90,
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.8),
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.5),
-                                blurRadius: 16,
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.play_arrow_rounded,
-                            size: 60,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Video Media',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      ElevatedButton.icon(
-                        onPressed: () => _launchVideo(photo.url),
-                        icon: const Icon(Icons.play_circle_fill),
-                        label: const Text('Play Video'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                if (photo.isExternalVideo) {
+                  return _buildExternalVideo(photo);
+                }
+                // Only the visible page owns a controller: swiping to another
+                // item pauses and disposes the previous player.
+                return MediaVideoPlayer(
+                  url: photo.url,
+                  posterUrl: photo.thumbnailUrl,
+                  isActive: index == _currentIndex,
                 );
               }
+
+              // Decode at most at the on-screen physical width so full-res
+              // images never inflate the image cache.
+              final cacheWidth = (MediaQuery.sizeOf(context).width *
+                      MediaQuery.devicePixelRatioOf(context))
+                  .round()
+                  .clamp(
+                    AppConstants.gridThumbnailCachePx,
+                    AppConstants.detailImageCachePx,
+                  );
 
               return InteractiveViewer(
                 child: Hero(
@@ -970,6 +1068,7 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
                     child: CachedNetworkImage(
                       imageUrl: photo.url,
                       fit: BoxFit.contain,
+                      memCacheWidth: cacheWidth,
                       placeholder: (context, url) =>
                           const CircularProgressIndicator(color: Colors.white),
                       errorWidget: (context, url, error) =>
@@ -1014,6 +1113,91 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  /// Poster + launch button for YouTube/Vimeo links (nothing is streamed
+  /// in-app, so there is zero storage or bandwidth cost).
+  Widget _buildExternalVideo(Photo photo) {
+    final poster = photo.thumbnailUrl;
+    final host = photo.url.toLowerCase().contains('vimeo') ? 'Vimeo' : 'YouTube';
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (poster != null && poster.isNotEmpty)
+          CachedNetworkImage(
+            imageUrl: poster,
+            fit: BoxFit.cover,
+            memCacheWidth: AppConstants.detailImageCachePx,
+            maxWidthDiskCache: AppConstants.detailImageCachePx,
+            placeholder: (_, __) => const ColoredBox(color: Colors.black),
+            errorWidget: (_, __, ___) => const ColoredBox(color: Colors.black),
+          )
+        else
+          const ColoredBox(color: Colors.black),
+        ColoredBox(color: Colors.black.withValues(alpha: 0.3)),
+        Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              GestureDetector(
+                onTap: () => _launchVideo(photo.url),
+                child: Container(
+                  width: 90,
+                  height: 90,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.9),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        blurRadius: 16,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 60,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Linked $host Video',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Opens in $host — no data used from app storage',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.6),
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () => _launchVideo(photo.url),
+                icon: const Icon(Icons.play_circle_fill),
+                label: const Text('Watch Video'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

@@ -100,7 +100,7 @@ class _NgoAppState extends ConsumerState<NgoApp> {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'श्री श्याम सेवा समिति',
+      title: 'Shyam Seva Samiti',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
