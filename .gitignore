@@ -1,2 +1,6 @@
 NGO_App_PRD.md
 .flutter-sdk/
+.idea/
+ngo_app/.flutter-plugins-dependencies *
+ngo_app/ios/Flutter/Generated *.xcconfig
+ngo_app/ios/Flutter/flutter_export_environment *.sh
