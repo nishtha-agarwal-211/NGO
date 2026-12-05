@@ -160,13 +160,14 @@ class PhotoService {
   }
 
   /// Pick multiple images from gallery.
+  ///
+  /// Intentionally omits `maxWidth` / `maxHeight` / `imageQuality` so the
+  /// native picker does not decode and re-encode dozens of full-resolution
+  /// bitmaps in memory before returning. Each image is downscaled and
+  /// compressed one-by-one in [uploadPhoto] via [MediaUtils.compressImage].
   Future<List<XFile>> pickMultipleImages() async {
     final picker = ImagePicker();
-    return await picker.pickMultiImage(
-      maxWidth: AppConstants.imageMaxWidth.toDouble(),
-      maxHeight: AppConstants.imageMaxHeight.toDouble(),
-      imageQuality: 100,
-    );
+    return await picker.pickMultiImage();
   }
 
   /// Upload a photo: compress, generate thumbnail, upload to storage, insert DB row.
@@ -414,17 +415,22 @@ class PhotoService {
     return Photo.fromJson(response);
   }
 
-  /// Upload multiple photos at once.
+  /// Upload multiple photos sequentially with per-item retries.
   /// Returns a stream of progress updates.
   Stream<PhotoUploadProgress> uploadMultiplePhotos({
     required String eventId,
     required String projectId,
     required List<XFile> files,
   }) async* {
+    int uploadedCount = 0;
+    int failedCount = 0;
+
     for (var i = 0; i < files.length; i++) {
       yield PhotoUploadProgress(
         current: i,
         total: files.length,
+        uploadedCount: uploadedCount,
+        failedCount: failedCount,
         status: UploadStatus.uploading,
       );
 
@@ -441,23 +447,31 @@ class PhotoService {
               file: files[i],
             );
             success = true;
-          } catch (_) {
+          } catch (e) {
+            debugPrint('[PhotoService] Upload attempt $attempts failed for photo ${i + 1}: $e');
             if (attempts >= 3) rethrow;
             await Future.delayed(Duration(milliseconds: 500 * attempts));
           }
         }
 
+        uploadedCount++;
         yield PhotoUploadProgress(
           current: i + 1,
           total: files.length,
+          uploadedCount: uploadedCount,
+          failedCount: failedCount,
           status: UploadStatus.uploading,
         );
       } catch (e) {
+        failedCount++;
+        debugPrint('[PhotoService] Giving up on photo ${i + 1}/${files.length}: $e');
         yield PhotoUploadProgress(
-          current: i,
+          current: i + 1,
           total: files.length,
+          uploadedCount: uploadedCount,
+          failedCount: failedCount,
           status: UploadStatus.error,
-          errorMessage: 'Failed to upload photo ${i + 1} after retries. Check network connection.',
+          errorMessage: 'Failed to upload photo ${i + 1}: $e',
         );
       }
     }
@@ -465,6 +479,8 @@ class PhotoService {
     yield PhotoUploadProgress(
       current: files.length,
       total: files.length,
+      uploadedCount: uploadedCount,
+      failedCount: failedCount,
       status: UploadStatus.completed,
     );
   }
@@ -477,12 +493,16 @@ enum UploadStatus { uploading, completed, error }
 class PhotoUploadProgress {
   final int current;
   final int total;
+  final int uploadedCount;
+  final int failedCount;
   final UploadStatus status;
   final String? errorMessage;
 
   const PhotoUploadProgress({
     required this.current,
     required this.total,
+    this.uploadedCount = 0,
+    this.failedCount = 0,
     required this.status,
     this.errorMessage,
   });

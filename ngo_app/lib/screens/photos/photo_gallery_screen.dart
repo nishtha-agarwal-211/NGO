@@ -201,6 +201,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                   ),
                 if (isAdminAsync.valueOrNull == true)
                   PopupMenuButton<String>(
+                    enabled: !_isUploading,
                     icon: const Icon(Icons.add_a_photo_outlined),
                     onSelected: _handleUploadOption,
                     itemBuilder: (context) => [
@@ -445,47 +446,55 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
   }
 
   Future<void> _handleUploadOption(String option) async {
+    if (_isUploading) return;
     final photoService = ref.read(photoServiceProvider);
     final event = ref.read(eventDetailProvider(widget.eventId)).valueOrNull;
     if (event == null) return;
 
-    switch (option) {
-      case 'camera':
-        final xFile = await photoService.pickImage(source: ImageSource.camera);
-        if (xFile != null) {
-          await _uploadSinglePhoto(xFile, event.projectId);
-        }
-        break;
-      case 'record_video':
-        final xFile = await photoService.pickVideo(source: ImageSource.camera);
-        if (xFile != null) {
-          await _uploadVideo(xFile, event.projectId);
-        }
-        break;
-      case 'gallery':
-        final xFile = await photoService.pickImage(source: ImageSource.gallery);
-        if (xFile != null) {
-          await _uploadSinglePhoto(xFile, event.projectId);
-        }
-        break;
-      case 'video_gallery':
-        final xFile = await photoService.pickVideo(source: ImageSource.gallery);
-        if (xFile != null) {
-          await _uploadVideo(xFile, event.projectId);
-        }
-        break;
-      case 'multi':
-        final xFiles = await photoService.pickMultipleImages();
-        if (xFiles.isNotEmpty) {
-          await _uploadMultiplePhotos(
-            xFiles,
-            event.projectId,
-          );
-        }
-        break;
-      case 'video_link':
-        await _addVideoLink();
-        break;
+    try {
+      switch (option) {
+        case 'camera':
+          final xFile = await photoService.pickImage(source: ImageSource.camera);
+          if (xFile != null) {
+            await _uploadSinglePhoto(xFile, event.projectId);
+          }
+          break;
+        case 'record_video':
+          final xFile = await photoService.pickVideo(source: ImageSource.camera);
+          if (xFile != null) {
+            await _uploadVideo(xFile, event.projectId);
+          }
+          break;
+        case 'gallery':
+          final xFile = await photoService.pickImage(source: ImageSource.gallery);
+          if (xFile != null) {
+            await _uploadSinglePhoto(xFile, event.projectId);
+          }
+          break;
+        case 'video_gallery':
+          final xFile = await photoService.pickVideo(source: ImageSource.gallery);
+          if (xFile != null) {
+            await _uploadVideo(xFile, event.projectId);
+          }
+          break;
+        case 'multi':
+          final xFiles = await photoService.pickMultipleImages();
+          if (xFiles.isNotEmpty) {
+            await _uploadMultiplePhotos(
+              xFiles,
+              event.projectId,
+            );
+          }
+          break;
+        case 'video_link':
+          await _addVideoLink();
+          break;
+      }
+    } catch (e) {
+      debugPrint('[PhotoGalleryScreen] Media pick/upload error: $e');
+      if (mounted) {
+        ErrorUtils.showErrorSnackBar(context, e);
+      }
     }
   }
 
@@ -696,41 +705,63 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
 
     final photoService = ref.read(photoServiceProvider);
     int uploaded = 0;
+    int failed = 0;
+    int lastRefreshedAt = 0;
+    String? lastError;
 
-    for (final file in files) {
-      try {
-        await photoService.uploadPhoto(
-          eventId: widget.eventId,
-          projectId: projectId,
-          file: file,
-        );
-        uploaded++;
+    try {
+      await for (final progress in photoService.uploadMultiplePhotos(
+        eventId: widget.eventId,
+        projectId: projectId,
+        files: files,
+      )) {
+        uploaded = progress.uploadedCount;
+        failed = progress.failedCount;
+        if (progress.errorMessage != null) {
+          lastError = progress.errorMessage;
+        }
+
         if (mounted) {
           setState(() {
-            _uploadProgress = uploaded / files.length;
-            _uploadStatusText = 'Uploading $uploaded/${files.length}...';
+            _uploadProgress = progress.progress;
+            _uploadStatusText = failed > 0
+                ? 'Uploading ${progress.current}/${files.length} ($failed failed)...'
+                : 'Uploading ${progress.current}/${files.length}...';
           });
         }
-      } catch (e) {
-        // Continue with remaining photos
+
+        // Refresh the gallery periodically during large batches so photos appear incrementally.
+        if (uploaded - lastRefreshedAt >= 10) {
+          lastRefreshedAt = uploaded;
+          ref.invalidate(eventPhotosProvider(widget.eventId));
+        }
       }
-    }
+    } finally {
+      ref.invalidate(eventPhotosProvider(widget.eventId));
 
-    ref.invalidate(eventPhotosProvider(widget.eventId));
+      if (mounted) {
+        setState(() {
+          _isUploading = false;
+          _uploadProgress = 0;
+          _uploadStatusText = null;
+        });
 
-    if (mounted) {
-      setState(() {
-        _isUploading = false;
-        _uploadProgress = 0;
-        _uploadStatusText = null;
-      });
+        final String message;
+        if (failed == 0) {
+          message = '$uploaded/${files.length} photos uploaded';
+        } else if (uploaded > 0) {
+          message = '$uploaded/${files.length} photos uploaded ($failed failed)';
+        } else {
+          message = lastError ?? 'Failed to upload photos';
+        }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$uploaded/${files.length} photos uploaded'),
-          backgroundColor: uploaded > 0 ? AppTheme.successColor : AppTheme.errorColor,
-        ),
-      );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: uploaded > 0 ? AppTheme.successColor : AppTheme.errorColor,
+          ),
+        );
+      }
     }
   }
 
