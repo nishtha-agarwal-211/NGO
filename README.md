@@ -13,7 +13,7 @@
   <a href="https://supabase.com"><img src="https://img.shields.io/badge/Supabase-PostgreSQL%20BaaS-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase"></a>
   <a href="https://drift.simonbinder.eu"><img src="https://img.shields.io/badge/Drift-Offline%20SQLite-00599C?style=for-the-badge&logo=sqlite&logoColor=white" alt="Drift"></a>
   <a href="https://riverpod.dev"><img src="https://img.shields.io/badge/State-Riverpod%202.x-0468D7?style=for-the-badge&logo=dart&logoColor=white" alt="Riverpod"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Tests-13%20Passing-brightgreen?style=for-the-badge&logo=flutter&logoColor=white" alt="Tests"></a>
+  <a href="#"><img src="https://img.shields.io/badge/Tests-Unit%20%26%20Widget-brightgreen?style=for-the-badge&logo=flutter&logoColor=white" alt="Tests"></a>
   <a href="#"><img src="https://img.shields.io/badge/Hosting%20Cost-%240%2Fmo%20Free%20Tier-brightgreen?style=for-the-badge&logo=googlecloud&logoColor=white" alt="Free Hosting"></a>
 </p>
 
@@ -43,10 +43,10 @@ NGO Manager consolidates these critical workflows into a **single, unified, intu
 - 📱 **Centralized Member & Volunteer Directory** with automated birthday & anniversary outreach, role assignment, and instant CSV exporting.
 - 💳 **Donor Intelligence & Automatic Contribution Tracking** built directly into event logging workflows with automated WhatsApp receipts.
 - 🔁 **Recurring Drive & Campaign Management** (e.g., Weekly Wednesday Food Drives, Education Aid) with calendar integration and attendance records.
-- 📸 **Offline Photo & Documentation Vault** auto-tagged by event, compressed client-side, with multi-selection batch management and background sync.
-- 📰 **Public Media & Press Archive** embedding YouTube coverage and physical newspaper clippings with public-safe read permissions.
-- 👤 **Admin Profile & Adaptive System Theming** supporting full Material 3 Dark and Light modes, account inspection, and secure session management.
-- 🔒 **Hardened Security & Search Sanitization** with PostgREST query injection prevention (`SearchUtils`), Supabase Security Advisor RLS hardening, and isolated SQL execution contexts.
+- 📸 **Offline Photo & Video Vault** auto-tagged by event, compressed client-side (`MediaUtils`), with inline video playback (`MediaVideoPlayer`), multi-selection batch management, and background sync.
+- 📰 **Public Media & Press Archive** embedding YouTube/Vimeo coverage and physical newspaper clippings with public-safe read permissions.
+- 👤 **Auth, Sign-Up & Adaptive System Theming** supporting Email/Password sign-in & sign-up, Google OAuth, admin profile inspection, and full Material 3 Dark and Light modes.
+- 🔒 **Hardened Security & Search Sanitization** with PostgREST query injection prevention (`SearchUtils`), admin-only RLS on donors/donations (`008`), Supabase Security Advisor RLS hardening, and isolated SQL execution contexts.
 - ⚡ **Optimized Single RPC Performance** fetching complete dashboard analytics in 1 network round-trip.
 - 💰 **100% Free Infrastructure** designed to run seamlessly on standard cloud free tiers without any ongoing hosting overhead.
 
@@ -60,9 +60,9 @@ NGO Manager consolidates these critical workflows into a **single, unified, intu
 | **👥 Member Directory & Celebrations** | Searchable member catalog with contact info, roles, join dates, **CSV Exporting (`ExportUtils`)**, and **one-tap personalized WhatsApp outreach** for birthdays & wedding anniversaries (`CommunicationUtils`). |
 | **💰 Donor Intelligence** | Auto-registers new donors during field event logging. Tracks lifetime contribution history, donation types (*Cash, Kind, Service*), linked campaign drives, CSV exports, duplicate checks, and sends instant **WhatsApp donation receipts**. |
 | **📋 Project & Event Tracking** | Supports both **Recurring Drives** (auto-generating weekly event instances with custom recurrence times) and **Ongoing Campaigns** (e.g., Medical Aid). Tracks volunteer attendance, beneficiary count, expenses, and notes. |
-| **📸 Event Photo Vault & Batch Actions** | In-field camera capture auto-linked to drives. Client-side image compression with thumbnail generation, multi-image batch selection, bulk deletion, and bucket tracking (`PhotoService`). |
-| **📰 Press & Media Archive** | Interactive showcase of external press coverage. Supports embedded **YouTube Video Players** and high-resolution **Newspaper Clippings** with read-only public access. |
-| **👤 Admin Profile & System Theming** | Dedicated profile hub featuring administrator credentials, organization information, dynamic **Dark Mode / Light Mode** switching, and secure sign-out. |
+| **📸 Event Photo & Video Vault** | In-field camera capture & video uploads (up to 60s / 25 MB) auto-linked to drives. Client-side image compression (`MediaUtils`), thumbnail generation, inline video playback (`MediaVideoPlayer`), multi-image batch selection, bulk deletion, and bucket tracking (`PhotoService`). |
+| **📰 Press & Media Archive** | Interactive showcase of external press coverage. Supports embedded **YouTube/Vimeo Video Players** and high-resolution **Newspaper Clippings** with read-only public access. |
+| **👤 Auth, Profile & System Theming** | Email/password login & sign-up (`SignUpScreen`), Google OAuth, dedicated profile hub with organization info, dynamic **Dark Mode / Light Mode** switching, and secure sign-out. |
 | **⚡ Offline-First Architecture** | Full offline support using **Drift (SQLite)**. Volunteers log ground activity in low-connectivity zones; background workers sync queued changes once connectivity returns. |
 | **🛡 Hardened Security & Error Handling** | PostgREST filter injection protection (`SearchUtils`), Supabase Security Advisor hardening with explicit search paths, and standardized friendly error normalization (`ErrorUtils`). |
 | **✨ Tactile Polish & Micro-Interactions** | Tactile touch micro-interactions (`ScaleTapWrapper`), standard empty state illustrations (`EmptyStateWidget`), error recovery banners (`ErrorStateWidget`), and structured section headers (`FormSectionHeader`). |
@@ -100,7 +100,7 @@ graph TD
 
     subgraph Cloud Infrastructure [Supabase BaaS - $0/mo]
         Auth[Supabase Auth Engine]
-        DB[(PostgreSQL Relational DB - Migrations 001-007)]
+        DB[(PostgreSQL Relational DB - Migrations 001-008)]
         RPC[Single RPC get_dashboard_stats & Celebrations]
         Storage[Supabase Object Storage - Media & Clippings]
         Sec[RLS Policies & Security Advisor Hardened Functions]
@@ -226,7 +226,7 @@ erDiagram
 - **Security Advisor Hardened:** Parameterized search paths (`SET search_path = ''`), revoked anon execution on security-definer routines, and verified RLS.
 - **Offline Engine:** [Drift](https://drift.simonbinder.eu) (SQLite) — Reactive local database with offline sync queues.
 - **Background Tasks:** [Workmanager](https://pub.dev/packages/workmanager) — Native background process orchestration.
-- **Media Optimization:** `image_picker` + `flutter_image_compress` + `cached_network_image`.
+- **Media Optimization & Video:** `image_picker` + `flutter_image_compress` (with `MediaUtils` client-side compression & validation) + `video_player` (`MediaVideoPlayer`) + `cached_network_image`.
 
 ---
 
@@ -253,13 +253,13 @@ ngo/
 │   │   │   ├── photo.dart
 │   │   │   └── project.dart
 │   │   ├── screens/               # Feature Views & UI Layouts
-│   │   │   ├── auth/              # Admin Login
+│   │   │   ├── auth/              # Login & Sign-Up (Email/Password + Google OAuth)
 │   │   │   ├── dashboard/         # Real-time Analytics & Celebration Cards
 │   │   │   ├── members/           # Member Directory, Profiles & Outreach
 │   │   │   ├── donors/            # Donor Ledger, Contributions & Receipts
 │   │   │   ├── projects/          # Drives & Campaign Directory
 │   │   │   ├── events/            # In-field Event Tracker & Calendar View
-│   │   │   ├── photos/            # Photo Gallery & Batch Operations
+│   │   │   ├── photos/            # Photo & Video Gallery & Batch Operations
 │   │   │   ├── news/              # Press Coverage & Media Archive
 │   │   │   └── profile/           # Admin Profile, System Theming & Sign-out
 │   │   ├── services/              # API Clients, Offline Sync & Logic Layer
@@ -277,12 +277,14 @@ ngo/
 │   │   │   ├── communication_utils.dart # WhatsApp, Call, SMS shortcuts
 │   │   │   ├── error_utils.dart         # Friendly exception formatting
 │   │   │   ├── export_utils.dart        # CSV Member & Donor Exporting
+│   │   │   ├── media_utils.dart         # Image compression, video & link validation
 │   │   │   └── search_utils.dart        # PostgREST query sanitization
 │   │   └── widgets/               # Reusable UI & Layout Components
 │   │       ├── app_shell.dart           # Persistent Bottom Nav & Shell
 │   │       ├── empty_state_widget.dart  # Illustrated Empty States
 │   │       ├── error_state_widget.dart  # Graceful Error & Retry Widget
 │   │       ├── form_section_header.dart # Clean Form Section Dividers
+│   │       ├── media_video_player.dart  # Lifecycle-aware inline video player
 │   │       ├── offline_banner.dart      # Network Connectivity Indicator
 │   │       ├── scale_tap_wrapper.dart   # Micro-animation Tap Response
 │   │       ├── shimmer_widgets.dart     # Skeleton Loading Components
@@ -291,7 +293,9 @@ ngo/
 │   │   ├── models/
 │   │   │   └── model_test.dart          # Enum & Model Serialization Tests
 │   │   ├── utils/
-│   │   │   └── communication_utils_test.dart # Phone formatting & sanitization
+│   │   │   ├── communication_utils_test.dart # Phone formatting & sanitization
+│   │   │   ├── media_compression_web_test.dart # Web image compression tests
+│   │   │   └── media_utils_test.dart    # Media validation & video link tests
 │   │   └── widget_test.dart             # Root App & Navigation Shell Tests
 │   └── pubspec.yaml               # Package Dependencies & Assets Manifest
 │
@@ -303,7 +307,8 @@ ngo/
 │   │   ├── 004_dashboard_stats_rpc.sql  # Single-trip Dashboard Metrics RPC
 │   │   ├── 005_add_bucket_name.sql      # Multi-bucket Storage Support
 │   │   ├── 006_schema_fixes.sql         # Recurrence Times & Leap-year Math
-│   │   └── 007_security_advisor_fixes.sql # Security Advisor Hardening
+│   │   ├── 007_security_advisor_fixes.sql # Security Advisor Hardening
+│   │   └── 008_restrict_donors_donations_rls.sql # Admin-only Donor/Donation RLS
 │   └── storage_policies.sql       # Media & Storage Bucket Security Policies
 │
 ├── docs/                          # Documentation Assets & Screenshots
@@ -344,6 +349,7 @@ cd ngo
    - `supabase/migrations/005_add_bucket_name.sql`
    - `supabase/migrations/006_schema_fixes.sql`
    - `supabase/migrations/007_security_advisor_fixes.sql`
+   - `supabase/migrations/008_restrict_donors_donations_rls.sql`
 3. Execute `supabase/storage_policies.sql` to establish security rules for media buckets (`photos`, `press_clippings`).
 4. Retrieve your **Project URL** and **Anon Key** from `Project Settings -> API`.
 
@@ -415,7 +421,10 @@ NGO Manager is meticulously engineered to fit **100% inside free tier allowances
   - [x] **PostgREST Query Sanitization (`SearchUtils`) & SQL Injection Prevention**.
   - [x] **Supabase Security Advisor Hardening (Search Paths & Function Privileges)**.
   - [x] **Standardized Empty & Error State Widgets with Micro-interactions (`ScaleTapWrapper`)**.
-  - [x] **Automated Unit & Widget Test Suites**.
+  - [x] **Email/Password Sign-Up (`SignUpScreen`) & Google OAuth Support**.
+  - [x] **Admin-Only Donor & Donation RLS Hardening (`008_restrict_donors_donations_rls.sql`)**.
+  - [x] **Client-Side Media Compression, Video Validation (`MediaUtils`) & Inline Video Playback (`MediaVideoPlayer`)**.
+  - [x] **Automated Unit, Web Compression & Widget Test Suites**.
 - [ ] **v2.0 (Upcoming Release)**
   - [ ] Interactive Visual Analytics & Charts view in Dashboard.
   - [ ] Granular Multi-Role Permissions (Admin, Coordinator, Field Volunteer).
