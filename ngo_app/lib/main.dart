@@ -31,7 +31,8 @@ void main() async {
     ),
   );
 
-  // Initialize Supabase
+  // Validate & initialize Supabase
+  SupabaseConfig.validateConfig();
   await Supabase.initialize(
     url: SupabaseConfig.supabaseUrl,
     publishableKey: SupabaseConfig.supabaseAnonKey,

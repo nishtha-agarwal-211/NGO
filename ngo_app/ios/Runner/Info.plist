@@ -47,6 +47,17 @@
 	<string>Choose photos and videos to upload to event galleries, member profiles and news clippings.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record audio when capturing videos for event galleries.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>io.supabase.ngoapp</string>
+			</array>
+		</dict>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
