@@ -82,9 +82,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Redirect away from login/signup if already authenticated
       if (isLoggedIn && isAuthRoute) return AppRoutes.dashboard;
 
-      // Restrict donor routes to admins only
-      if (isLoggedIn && state.matchedLocation.startsWith(AppRoutes.donors)) {
-        final isAdmin = await ref.read(isAdminProvider.future);
+      // Restrict admin-only routes (donors and all add/edit forms)
+      final loc = state.matchedLocation;
+      final isAdminOnlyRoute = loc.startsWith(AppRoutes.donors) ||
+          loc == AppRoutes.memberAdd ||
+          loc == AppRoutes.projectAdd ||
+          loc == AppRoutes.eventAdd ||
+          loc == AppRoutes.newsAdd ||
+          loc.endsWith('/edit');
+
+      if (isLoggedIn && isAdminOnlyRoute) {
+        final isAdmin = await ref.read(authServiceProvider).isAdmin();
         if (!isAdmin) return AppRoutes.dashboard;
       }
 

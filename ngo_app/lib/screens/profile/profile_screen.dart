@@ -339,19 +339,21 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                   ),
 
-                  // Edit Member Profile Button
-                  const SizedBox(height: AppTheme.spacingMD),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push('/members/${member.id}/edit'),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('Edit Member Profile'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                  // Edit Member Profile Button (admin-only per members RLS)
+                  if (role == MemberRole.admin) ...[
+                    const SizedBox(height: AppTheme.spacingMD),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => context.push('/members/${member.id}/edit'),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('Edit Member Profile'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
 
                   const SizedBox(height: AppTheme.spacingLG),
                 ],
