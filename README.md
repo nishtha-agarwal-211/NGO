@@ -11,7 +11,6 @@
 <p align="center">
   <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-3.x%20%7C%20Dart%203.x-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter"></a>
   <a href="https://supabase.com"><img src="https://img.shields.io/badge/Supabase-PostgreSQL%20BaaS-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase"></a>
-  <a href="https://drift.simonbinder.eu"><img src="https://img.shields.io/badge/Drift-Offline%20SQLite-00599C?style=for-the-badge&logo=sqlite&logoColor=white" alt="Drift"></a>
   <a href="https://riverpod.dev"><img src="https://img.shields.io/badge/State-Riverpod%202.x-0468D7?style=for-the-badge&logo=dart&logoColor=white" alt="Riverpod"></a>
   <a href="#"><img src="https://img.shields.io/badge/Tests-Unit%20%26%20Widget-brightgreen?style=for-the-badge&logo=flutter&logoColor=white" alt="Tests"></a>
   <a href="#"><img src="https://img.shields.io/badge/Hosting%20Cost-%240%2Fmo%20Free%20Tier-brightgreen?style=for-the-badge&logo=googlecloud&logoColor=white" alt="Free Hosting"></a>
@@ -63,7 +62,7 @@ NGO Manager consolidates these critical workflows into a **single, unified, intu
 | **📸 Event Photo & Video Vault** | In-field camera capture & video uploads (up to 60s / 25 MB) auto-linked to drives. Client-side image compression (`MediaUtils`), thumbnail generation, inline video playback (`MediaVideoPlayer`), multi-image batch selection, bulk deletion, and bucket tracking (`PhotoService`). |
 | **📰 Press & Media Archive** | Interactive showcase of external press coverage. Supports embedded **YouTube/Vimeo Video Players** and high-resolution **Newspaper Clippings** with read-only public access. |
 | **👤 Auth, Profile & System Theming** | Email/password login & sign-up (`SignUpScreen`), Google OAuth, dedicated profile hub with organization info, dynamic **Dark Mode / Light Mode** switching, and secure sign-out. |
-| **⚡ Offline-First Architecture** | Full offline support using **Drift (SQLite)**. Volunteers log ground activity in low-connectivity zones; background workers sync queued changes once connectivity returns. |
+| **⚡ Connectivity & Background Tasks** | Real-time network status banner (`OfflineBannerWrapper`), image disk caching (`cached_network_image`), and periodic `Workmanager` background notification checks for birthdays and events. |
 | **🛡 Hardened Security & Error Handling** | PostgREST filter injection protection (`SearchUtils`), Supabase Security Advisor hardening with explicit search paths, and standardized friendly error normalization (`ErrorUtils`). |
 | **✨ Tactile Polish & Micro-Interactions** | Tactile touch micro-interactions (`ScaleTapWrapper`), standard empty state illustrations (`EmptyStateWidget`), error recovery banners (`ErrorStateWidget`), and structured section headers (`FormSectionHeader`). |
 
@@ -224,8 +223,7 @@ erDiagram
 - **Cloud Backend:** [Supabase](https://supabase.com) — Managed PostgreSQL database, Row Level Security, Auth & Object Storage.
 - **RPC Query Optimization:** Single-trip Postgres RPC functions (`get_dashboard_stats`, `get_upcoming_birthdays`, `get_upcoming_anniversaries`).
 - **Security Advisor Hardened:** Parameterized search paths (`SET search_path = ''`), revoked anon execution on security-definer routines, and verified RLS.
-- **Offline Engine:** [Drift](https://drift.simonbinder.eu) (SQLite) — Reactive local database with offline sync queues.
-- **Background Tasks:** [Workmanager](https://pub.dev/packages/workmanager) — Native background process orchestration.
+- **Background Tasks & Caching:** [Workmanager](https://pub.dev/packages/workmanager) for periodic birthday/event notification checks, `connectivity_plus` for network status detection, and `cached_network_image` for local image caching.
 - **Media Optimization & Video:** `image_picker` + `flutter_image_compress` (with `MediaUtils` client-side compression & validation) + `video_player` (`MediaVideoPlayer`) + `cached_network_image`.
 
 ---
@@ -350,7 +348,8 @@ cd ngo
    - `supabase/migrations/006_schema_fixes.sql`
    - `supabase/migrations/007_security_advisor_fixes.sql`
    - `supabase/migrations/008_restrict_donors_donations_rls.sql`
-3. Execute `supabase/storage_policies.sql` to establish security rules for media buckets (`photos`, `press_clippings`).
+   - `supabase/migrations/009_profile_signup_trigger.sql`
+3. Execute `supabase/storage_policies.sql` to establish security rules for media buckets (`event-photos`, `event-videos`, `member-photos`, `news-clippings`).
 4. Retrieve your **Project URL** and **Anon Key** from `Project Settings -> API`.
 
 #### 3. Set Up Environment Credentials

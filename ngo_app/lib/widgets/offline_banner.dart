@@ -70,7 +70,7 @@ class _OfflineBannerWrapperState extends State<OfflineBannerWrapper> {
                   const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
                   const SizedBox(width: 8),
                   Text(
-                    'Offline Mode — Operations will sync when reconnected',
+                    'No Internet Connection — Some features may be unavailable',
                     style: GoogleFonts.inter(
                       color: Colors.white,
                       fontSize: 12,
