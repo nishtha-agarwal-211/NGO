@@ -107,13 +107,20 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
           IconButton(
             icon: const Icon(Icons.download_outlined),
             tooltip: 'Export CSV',
-            onPressed: () {
+            onPressed: () async {
               final members = memberListAsync.valueOrNull ?? [];
-              if (members.isNotEmpty) {
-                ExportUtils.exportMembersToCsv(members);
-              } else {
+              if (members.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('No members available to export')),
+                );
+                return;
+              }
+              final exported = await ExportUtils.exportMembersToCsv(members);
+              if (!exported && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('CSV export is only supported on mobile devices'),
+                  ),
                 );
               }
             },

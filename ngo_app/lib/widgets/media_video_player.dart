@@ -99,6 +99,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
         await controller.dispose();
         return;
       }
+      controller.addListener(_onControllerUpdate);
       await controller.setLooping(true);
       if (widget.autoPlay) {
         await controller.play();
@@ -122,11 +123,16 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     }
   }
 
+  void _onControllerUpdate() {
+    if (mounted) setState(() {});
+  }
+
   /// Pause and dispose the controller so it stops buffering immediately.
   void _release() {
     final controller = _controller;
     _controller = null;
     if (controller == null) return;
+    controller.removeListener(_onControllerUpdate);
     try {
       controller.pause();
     } catch (_) {

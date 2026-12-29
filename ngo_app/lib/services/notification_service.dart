@@ -109,12 +109,19 @@ class NotificationService {
 
       for (final member in members) {
         final days = member.daysUntilBirthday;
-        final title = days == 0
-            ? '🎂 Happy Birthday!'
-            : '🎂 Birthday Tomorrow!';
-        final body = days == 0
-            ? 'It\'s ${member.name}\'s birthday today!'
-            : '${member.name}\'s birthday is tomorrow!';
+        if (days < 0) continue;
+        final String title;
+        final String body;
+        if (days == 0) {
+          title = '🎂 Happy Birthday!';
+          body = 'It\'s ${member.name}\'s birthday today!';
+        } else if (days == 1) {
+          title = '🎂 Birthday Tomorrow!';
+          body = '${member.name}\'s birthday is tomorrow!';
+        } else {
+          title = '🎂 Upcoming Birthday';
+          body = '${member.name}\'s birthday is in $days days!';
+        }
 
         await showNotification(
           id: member.id.hashCode,

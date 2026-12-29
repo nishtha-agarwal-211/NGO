@@ -13,16 +13,22 @@ class ExportUtils {
 
   static final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
 
-  /// Escape string fields for CSV safety.
+  /// Escape string fields for CSV safety, including formula-injection prevention.
   static String _csvEscape(String? field) {
     if (field == null) return '""';
-    final escaped = field.replaceAll('"', '""');
+    var safe = field;
+    if (safe.isNotEmpty &&
+        const {'=', '+', '-', '@', '\t', '\r'}.contains(safe[0])) {
+      safe = "'$safe";
+    }
+    final escaped = safe.replaceAll('"', '""');
     return '"$escaped"';
   }
 
   /// Export list of members to CSV and share file.
-  static Future<void> exportMembersToCsv(List<Member> members) async {
-    if (kIsWeb) return; // dart:io is unavailable on web
+  /// Returns `false` on web where local file sharing is unavailable.
+  static Future<bool> exportMembersToCsv(List<Member> members) async {
+    if (kIsWeb) return false; // dart:io is unavailable on web
     final buffer = StringBuffer();
     // CSV Header
     buffer.writeln('ID,Name,Mobile,Email,Role,Active,Join Date,DOB,Anniversary,Address,Notes,Tags');
@@ -60,11 +66,13 @@ class ExportUtils {
       subject: 'Members Export - Shree Shyam Seva Samiti',
       text: 'Exported ${members.length} member records.',
     );
+    return true;
   }
 
   /// Export list of donors to CSV and share file.
-  static Future<void> exportDonorsToCsv(List<Donor> donors) async {
-    if (kIsWeb) return; // dart:io is unavailable on web
+  /// Returns `false` on web where local file sharing is unavailable.
+  static Future<bool> exportDonorsToCsv(List<Donor> donors) async {
+    if (kIsWeb) return false; // dart:io is unavailable on web
     final buffer = StringBuffer();
     // CSV Header
     buffer.writeln('ID,Name,Mobile,Email,Donor Type,Total Donations,Total Amount,Created Date,Address,Notes');
@@ -97,5 +105,6 @@ class ExportUtils {
       subject: 'Donors Export - Shree Shyam Seva Samiti',
       text: 'Exported ${donors.length} donor records.',
     );
+    return true;
   }
 }

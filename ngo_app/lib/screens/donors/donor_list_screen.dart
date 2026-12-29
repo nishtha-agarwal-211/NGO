@@ -104,13 +104,20 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
           IconButton(
             icon: const Icon(Icons.download_outlined),
             tooltip: 'Export CSV',
-            onPressed: () {
+            onPressed: () async {
               final donors = donorListAsync.valueOrNull ?? [];
-              if (donors.isNotEmpty) {
-                ExportUtils.exportDonorsToCsv(donors);
-              } else {
+              if (donors.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('No donors available to export')),
+                );
+                return;
+              }
+              final exported = await ExportUtils.exportDonorsToCsv(donors);
+              if (!exported && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('CSV export is only supported on mobile devices'),
+                  ),
                 );
               }
             },
