@@ -1,22 +1,22 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 
 import '../../config/constants.dart';
-import '../../config/theme.dart';
 import '../../config/router.dart';
-import '../../models/news_item.dart';
+import '../../config/theme.dart';
 import '../../models/enums.dart';
-import '../../services/news_service.dart';
+import '../../models/news_item.dart';
 import '../../services/auth_service.dart';
-import '../../widgets/shimmer_widgets.dart';
+import '../../services/news_service.dart';
 import '../../widgets/scale_tap_wrapper.dart';
+import '../../widgets/shimmer_widgets.dart';
 
-/// News list screen — public access (no auth required).
-/// Supports search, filter by type (article/video), and pull-to-refresh.
+/// Press archive screen (PRD v2.0 F05) — sign-in required.
+/// Supports search, filter by type (article/clipping/video) and year, and pull-to-refresh.
 class NewsListScreen extends ConsumerStatefulWidget {
   const NewsListScreen({super.key});
 
@@ -27,6 +27,7 @@ class NewsListScreen extends ConsumerStatefulWidget {
 class _NewsListScreenState extends ConsumerState<NewsListScreen> {
   final _searchController = TextEditingController();
   NewsType? _typeFilter;
+  int? _yearFilter;
   String? _searchQuery;
 
   @override
@@ -38,16 +39,18 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
   NewsListParams get _params => NewsListParams(
         searchQuery: _searchQuery,
         typeFilter: _typeFilter,
+        yearFilter: _yearFilter,
       );
 
   @override
   Widget build(BuildContext context) {
     final newsAsync = ref.watch(newsListProvider(_params));
+    final yearsAsync = ref.watch(newsAvailableYearsProvider);
     final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('News & Media'),
+        title: const Text('Press Archive'),
       ),
       floatingActionButton: isAdmin
           ? FloatingActionButton(
@@ -78,12 +81,16 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
                   controller: _searchController,
                   style: TextStyle(color: AppTheme.dynamicTextPrimary(context)),
                   decoration: InputDecoration(
-                    hintText: 'Search news...',
-                    hintStyle: TextStyle(color: AppTheme.dynamicTextHint(context)),
-                    prefixIcon: Icon(Icons.search, size: 20, color: AppTheme.dynamicTextHint(context)),
+                    hintText: 'Search by title or source...',
+                    hintStyle:
+                        TextStyle(color: AppTheme.dynamicTextHint(context)),
+                    prefixIcon: Icon(Icons.search,
+                        size: 20, color: AppTheme.dynamicTextHint(context)),
                     suffixIcon: _searchQuery != null
                         ? IconButton(
-                            icon: Icon(Icons.clear, size: 20, color: AppTheme.dynamicTextHint(context)),
+                            icon: Icon(Icons.clear,
+                                size: 20,
+                                color: AppTheme.dynamicTextHint(context)),
                             onPressed: () {
                               _searchController.clear();
                               setState(() => _searchQuery = null);
@@ -91,40 +98,87 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
                           )
                         : null,
                     isDense: true,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
                   ),
                   onSubmitted: (value) {
                     setState(() {
-                      _searchQuery = value.isEmpty ? null : value;
+                      _searchQuery =
+                          value.trim().isEmpty ? null : value.trim();
                     });
                   },
                 ),
                 const SizedBox(height: 10),
 
                 // Type filter chips
-                Row(
-                  children: [
-                    _FilterChip(
-                      label: 'All',
-                      isSelected: _typeFilter == null,
-                      onTap: () => setState(() => _typeFilter = null),
-                    ),
-                    const SizedBox(width: 8),
-                    _FilterChip(
-                      label: 'Articles',
-                      icon: Icons.article_outlined,
-                      isSelected: _typeFilter == NewsType.article,
-                      onTap: () => setState(() => _typeFilter = NewsType.article),
-                    ),
-                    const SizedBox(width: 8),
-                    _FilterChip(
-                      label: 'Videos',
-                      icon: Icons.play_circle_outline,
-                      isSelected: _typeFilter == NewsType.video,
-                      onTap: () => setState(() => _typeFilter = NewsType.video),
-                    ),
-                  ],
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChip(
+                        label: 'All',
+                        isSelected: _typeFilter == null,
+                        onTap: () => setState(() => _typeFilter = null),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Articles',
+                        icon: Icons.article_outlined,
+                        isSelected: _typeFilter == NewsType.article,
+                        onTap: () =>
+                            setState(() => _typeFilter = NewsType.article),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Clippings',
+                        icon: Icons.newspaper_outlined,
+                        isSelected: _typeFilter == NewsType.clipping,
+                        onTap: () =>
+                            setState(() => _typeFilter = NewsType.clipping),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Videos',
+                        icon: Icons.play_circle_outline,
+                        isSelected: _typeFilter == NewsType.video,
+                        onTap: () =>
+                            setState(() => _typeFilter = NewsType.video),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Year filter chips (shown when years exist)
+                yearsAsync.when(
+                  data: (years) {
+                    if (years.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _FilterChip(
+                              label: 'All Years',
+                              isSelected: _yearFilter == null,
+                              onTap: () => setState(() => _yearFilter = null),
+                            ),
+                            for (final year in years) ...[
+                              const SizedBox(width: 8),
+                              _FilterChip(
+                                label: '$year',
+                                isSelected: _yearFilter == year,
+                                onTap: () =>
+                                    setState(() => _yearFilter = year),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, __) => const SizedBox.shrink(),
                 ),
               ],
             ),
@@ -140,6 +194,7 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
                 return RefreshIndicator(
                   onRefresh: () async {
                     ref.invalidate(newsListProvider(_params));
+                    ref.invalidate(newsAvailableYearsProvider);
                   },
                   child: ListView.builder(
                     padding: const EdgeInsets.symmetric(
@@ -148,12 +203,14 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
                     itemCount: newsItems.length,
                     itemBuilder: (context, index) {
                       return ScaleTapWrapper(
-                        onTap: () => context.push('/news/${newsItems[index].id}'),
+                        onTap: () =>
+                            context.push('/news/${newsItems[index].id}'),
                         pressedScale: 0.98,
                         enableHaptics: false,
                         child: _NewsCard(
                           newsItem: newsItems[index],
-                          onTap: () => context.push('/news/${newsItems[index].id}'),
+                          onTap: () =>
+                              context.push('/news/${newsItems[index].id}'),
                         ),
                       );
                     },
@@ -162,20 +219,27 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
               },
               loading: () => _buildLoadingList(),
               error: (error, _) => Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.error_outline,
-                        size: 48, color: AppTheme.errorColor),
-                    const SizedBox(height: 12),
-                    Text('Failed to load news',
-                        style: Theme.of(context).textTheme.bodyLarge),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => ref.invalidate(newsListProvider(_params)),
-                      child: const Text('Retry'),
-                    ),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.all(AppTheme.spacingLG),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.error_outline,
+                          size: 48, color: AppTheme.errorColor),
+                      const SizedBox(height: 12),
+                      Text('Failed to load press archive',
+                          style: Theme.of(context).textTheme.bodyLarge),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          ref.invalidate(newsListProvider(_params));
+                          ref.invalidate(newsAvailableYearsProvider);
+                        },
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -186,6 +250,8 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
   }
 
   Widget _buildEmptyState() {
+    final hasFilters =
+        _searchQuery != null || _typeFilter != null || _yearFilter != null;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -196,7 +262,7 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
               color: AppTheme.infoAccent.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: Icon(
+            child: const Icon(
               Icons.newspaper_outlined,
               size: 64,
               color: AppTheme.infoAccent,
@@ -204,18 +270,30 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            _searchQuery != null || _typeFilter != null
-                ? 'No Matching News'
-                : 'No News Yet',
+            hasFilters ? 'No Matching Press Items' : 'No Press Items Yet',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 8),
           Text(
-            _searchQuery != null || _typeFilter != null
-                ? 'Try adjusting your filters'
-                : 'News coverage will appear here',
+            hasFilters
+                ? 'Try adjusting your search or filters'
+                : 'Press coverage will appear here',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
+          if (hasFilters) ...[
+            const SizedBox(height: 16),
+            TextButton(
+              onPressed: () {
+                _searchController.clear();
+                setState(() {
+                  _searchQuery = null;
+                  _typeFilter = null;
+                  _yearFilter = null;
+                });
+              },
+              child: const Text('Clear Filters'),
+            ),
+          ],
         ],
       ),
     );
@@ -255,9 +333,7 @@ class _FilterChip extends StatelessWidget {
               : AppTheme.dynamicBorder(context).withValues(alpha: 0.2),
           borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
           border: Border.all(
-            color: isSelected
-                ? primary
-                : AppTheme.dynamicBorder(context),
+            color: isSelected ? primary : AppTheme.dynamicBorder(context),
           ),
         ),
         child: Row(
@@ -276,7 +352,9 @@ class _FilterChip extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: isSelected ? Colors.white : AppTheme.dynamicTextPrimary(context),
+                color: isSelected
+                    ? Colors.white
+                    : AppTheme.dynamicTextPrimary(context),
               ),
             ),
           ],
@@ -297,9 +375,23 @@ class _NewsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dateFormat = DateFormat('MMM d, yyyy');
-    final hasImage = newsItem.isVideo && newsItem.youtubeThumbnailUrl != null;
-    final hasClipping = newsItem.clippingImageUrl != null;
+    final hasYoutubeThumb =
+        newsItem.isVideo && newsItem.youtubeThumbnailUrl != null;
+    final hasClipping = newsItem.clippingImageUrl != null &&
+        newsItem.clippingImageUrl!.isNotEmpty;
     final primary = Theme.of(context).colorScheme.primary;
+
+    final Color badgeColor = switch (newsItem.type) {
+      NewsType.video => AppTheme.errorColor,
+      NewsType.clipping => AppTheme.secondaryDark,
+      NewsType.article => AppTheme.infoAccent,
+    };
+
+    final IconData typeIcon = switch (newsItem.type) {
+      NewsType.video => Icons.play_circle_outline,
+      NewsType.clipping => Icons.newspaper_outlined,
+      NewsType.article => Icons.article_outlined,
+    };
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -316,7 +408,7 @@ class _NewsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Thumbnail
-            if (hasImage || hasClipping)
+            if (hasYoutubeThumb || hasClipping)
               ClipRRect(
                 borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                 child: SizedBox(
@@ -326,21 +418,25 @@ class _NewsCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       CachedNetworkImage(
-                        imageUrl: hasImage
+                        imageUrl: hasYoutubeThumb
                             ? newsItem.youtubeThumbnailUrl!
                             : newsItem.clippingImageUrl!,
+                        cacheKey:
+                            hasYoutubeThumb ? null : newsItem.filePath,
                         fit: BoxFit.cover,
-                        // 90x70 tile: never decode more than list size.
                         memCacheWidth: AppConstants.listThumbnailCachePx,
                         memCacheHeight: 233,
                         maxWidthDiskCache: AppConstants.listThumbnailCachePx,
                         maxHeightDiskCache: 233,
                         placeholder: (_, __) => Container(
-                          color: AppTheme.dynamicBorder(context).withValues(alpha: 0.3),
+                          color: AppTheme.dynamicBorder(context)
+                              .withValues(alpha: 0.3),
                         ),
                         errorWidget: (_, __, ___) => Container(
-                          color: AppTheme.dynamicBorder(context).withValues(alpha: 0.3),
-                          child: Icon(Icons.image, color: AppTheme.dynamicTextHint(context)),
+                          color: AppTheme.dynamicBorder(context)
+                              .withValues(alpha: 0.3),
+                          child: Icon(Icons.image,
+                              color: AppTheme.dynamicTextHint(context)),
                         ),
                       ),
                       if (newsItem.isVideo)
@@ -367,17 +463,13 @@ class _NewsCard extends StatelessWidget {
                 width: 90,
                 height: 70,
                 decoration: BoxDecoration(
-                  color: newsItem.isVideo
-                      ? AppTheme.errorColor.withValues(alpha: 0.12)
-                      : primary.withValues(alpha: 0.12),
+                  color: badgeColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                 ),
                 child: Icon(
-                  newsItem.isVideo
-                      ? Icons.play_circle_outline
-                      : Icons.article_outlined,
+                  typeIcon,
                   size: 32,
-                  color: newsItem.isVideo ? AppTheme.errorColor : primary,
+                  color: newsItem.isVideo ? badgeColor : primary,
                 ),
               ),
 
@@ -397,19 +489,16 @@ class _NewsCard extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: newsItem.isVideo
-                              ? AppTheme.errorColor.withValues(alpha: 0.12)
-                              : AppTheme.infoAccent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                          color: badgeColor.withValues(alpha: 0.12),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSmall),
                         ),
                         child: Text(
-                          newsItem.newsType.displayName,
+                          newsItem.type.displayName,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: newsItem.isVideo
-                                ? AppTheme.errorColor
-                                : AppTheme.infoAccent,
+                            color: badgeColor,
                           ),
                         ),
                       ),
@@ -444,7 +533,7 @@ class _NewsCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          newsItem.sourceName,
+                          newsItem.source,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -454,7 +543,7 @@ class _NewsCard extends StatelessWidget {
                   ),
 
                   // Linked project
-                  if (newsItem.linkedProjectName != null) ...[
+                  if (newsItem.projectName != null) ...[
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -466,7 +555,7 @@ class _NewsCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            newsItem.linkedProjectName!,
+                            newsItem.projectName!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
@@ -488,4 +577,3 @@ class _NewsCard extends StatelessWidget {
     );
   }
 }
-

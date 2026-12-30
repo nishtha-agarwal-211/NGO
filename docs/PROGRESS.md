@@ -2,6 +2,18 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Step 6: Press archive (F05) and Dashboard (F06)
+- Completed:
+  - Updated `NewsType` (`article`, `clipping`, `video`) in `ngo_app/lib/models/enums.dart` and `NewsItem` in `ngo_app/lib/models/news_item.dart` to map PRD v2.0 `public.news_item` columns (`source`, `published_date`, `type`, `link`, `file_path`, `project_id`, `deleted_at`) plus YouTube & Vimeo URL validation/parsing.
+  - Updated `NewsService` (`ngo_app/lib/services/news_service.dart`) to query `public.news_item` with `deleted_at` soft-deletes, filter by type and year (`newsAvailableYearsProvider`), and upload/resolve/delete private newspaper clippings in Cloudflare R2 via the `r2-media` Edge Function.
+  - Updated `NewsListScreen`, `NewsDetailScreen`, and `NewsFormScreen` (`ngo_app/lib/screens/news/`) for `F05` sign-in-gated press archive with type & year filter chips, R2 clipping previews/viewers (with stable `cacheKey`), YouTube/Vimeo links, admin-only add/edit/soft-delete, and form-preserving Retry on save failure.
+  - Updated `DashboardStats` (`ngo_app/lib/services/dashboard_service.dart`) and `DashboardScreen` (`ngo_app/lib/screens/dashboard/dashboard_screen.dart`) to consume PRD v2.0 `get_dashboard_stats()` JSON keys (`active_member_count`, `upcoming_event_count`, `donor_count`, `this_month_donation_total`, `upcoming_birthday_count`, `upcoming_anniversary_count`), show admin-only 7-day IST birthdays & anniversaries, and provide **Retry** buttons on all dashboard error states.
+- Evidence: `flutter analyze` passed with 0 issues and `flutter test` passed all 40 tests (including 3 new unit tests in `ngo_app/test/models/model_test.dart`).
+- Still untested: Live end-to-end Supabase CRUD, `get_dashboard_stats()` RPC, and R2 clipping upload/read/delete against the live Supabase project and deployed `r2-media` Edge Function (to be verified in Step 7).
+- Blocker: None.
+- Next action: Proceed to Step 7 of `docs/ROADMAP.md` (Testing, backup check, and release).
+- Related decisions: D02, D03, D05, D06
+
 ## 2026-12-30 — Step 5: Media upload to R2 & video links (F04)
 - Completed:
   - Added `supabase/functions/r2-media/index.ts` (and `README.md`) to issue short-lived AWS SigV4 presigned `GET` URLs (`read_urls` for signed-in users), presigned `PUT` URLs (`upload_url` for admins), and R2 object deletions (`delete` for admins) without embedding R2 secrets in the Flutter app.

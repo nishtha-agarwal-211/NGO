@@ -2,37 +2,47 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_service.dart';
 
-/// Dashboard statistics fetched in a single RPC round-trip.
+/// Dashboard statistics fetched in a single RPC round-trip (`get_dashboard_stats`).
+///
+/// Admin-only fields (`donorCount`, `thisMonthDonationTotal`,
+/// `upcomingBirthdayCount`, `upcomingAnniversaryCount`) are `null` for viewers.
 class DashboardStats {
-  final int memberCount;
-  final int donorCount;
-  final int activeProjectCount;
-  final int thisMonthEvents;
-  final double totalDonations;
+  final int activeMemberCount;
+  final int upcomingEventCount;
+  final int? donorCount;
+  final double? thisMonthDonationTotal;
+  final int? upcomingBirthdayCount;
+  final int? upcomingAnniversaryCount;
 
   const DashboardStats({
-    required this.memberCount,
-    required this.donorCount,
-    required this.activeProjectCount,
-    required this.thisMonthEvents,
-    required this.totalDonations,
+    required this.activeMemberCount,
+    required this.upcomingEventCount,
+    this.donorCount,
+    this.thisMonthDonationTotal,
+    this.upcomingBirthdayCount,
+    this.upcomingAnniversaryCount,
   });
+
+  int get totalCelebrationsCount =>
+      (upcomingBirthdayCount ?? 0) + (upcomingAnniversaryCount ?? 0);
 
   factory DashboardStats.fromJson(Map<String, dynamic> json) {
     return DashboardStats(
-      memberCount: (json['member_count'] as num?)?.toInt() ?? 0,
-      donorCount: (json['donor_count'] as num?)?.toInt() ?? 0,
-      activeProjectCount: (json['active_project_count'] as num?)?.toInt() ?? 0,
-      thisMonthEvents: (json['this_month_events'] as num?)?.toInt() ?? 0,
-      totalDonations: (json['total_donations'] as num?)?.toDouble() ?? 0,
+      activeMemberCount: (json['active_member_count'] as num?)?.toInt() ?? 0,
+      upcomingEventCount:
+          (json['upcoming_event_count'] as num?)?.toInt() ?? 0,
+      donorCount: (json['donor_count'] as num?)?.toInt(),
+      thisMonthDonationTotal:
+          (json['this_month_donation_total'] as num?)?.toDouble(),
+      upcomingBirthdayCount:
+          (json['upcoming_birthday_count'] as num?)?.toInt(),
+      upcomingAnniversaryCount:
+          (json['upcoming_anniversary_count'] as num?)?.toInt(),
     );
   }
 }
 
-/// Single provider for all dashboard scalar stats.
-///
-/// Calls the `get_dashboard_stats` Postgres RPC, returning all five
-/// metrics in one round-trip instead of five separate queries.
+/// Single provider for all dashboard scalar stats (`get_dashboard_stats` RPC).
 final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
   final client = ref.watch(supabaseClientProvider);
   final response = await client.rpc('get_dashboard_stats');

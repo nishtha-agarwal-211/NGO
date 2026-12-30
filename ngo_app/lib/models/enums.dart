@@ -144,20 +144,26 @@ enum ProjectStatus {
 
 enum NewsType {
   article,
+  clipping,
   video;
+
+  String get dbValue => name;
 
   String get displayName {
     switch (this) {
       case NewsType.article:
         return 'Article';
+      case NewsType.clipping:
+        return 'Clipping';
       case NewsType.video:
         return 'Video';
     }
   }
 
   static NewsType fromString(String value) {
+    final normalized = value.trim().toLowerCase();
     return NewsType.values.firstWhere(
-      (e) => e.name == value,
+      (e) => e.name == normalized,
       orElse: () => NewsType.article,
     );
   }

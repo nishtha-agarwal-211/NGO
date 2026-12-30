@@ -3,24 +3,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../../config/theme.dart';
 import '../../config/router.dart';
+import '../../config/theme.dart';
+import '../../models/enums.dart';
 import '../../models/event.dart';
+import '../../models/member.dart';
 import '../../services/auth_service.dart';
 import '../../services/dashboard_service.dart';
-import '../../services/member_service.dart';
 import '../../services/event_service.dart';
+import '../../services/member_service.dart';
 import '../../services/news_service.dart';
-import '../../widgets/shimmer_widgets.dart';
 import '../../widgets/scale_tap_wrapper.dart';
+import '../../widgets/shimmer_widgets.dart';
 
-/// Dashboard screen — shows key stats, upcoming events, recent birthdays,
-/// and recent news. Serves as the app's main landing page.
+/// Dashboard screen (PRD v2.0 F06) — shows live summary metrics,
+/// upcoming events, 7-day celebrations (admin-only), and recent press coverage.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
+
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -83,8 +87,11 @@ class DashboardScreen extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(dashboardStatsProvider);
           ref.invalidate(upcomingEventsProvider);
-          ref.invalidate(upcomingBirthdaysProvider);
           ref.invalidate(recentNewsProvider);
+          if (isAdmin) {
+            ref.invalidate(upcomingBirthdaysProvider);
+            ref.invalidate(upcomingAnniversariesProvider);
+          }
         },
         child: ListView(
           padding: const EdgeInsets.only(bottom: AppTheme.spacingXXL),
@@ -92,7 +99,7 @@ class DashboardScreen extends ConsumerWidget {
             const SizedBox(height: AppTheme.spacingSM),
 
             // Command Center Stats grid
-            _StatsGrid(),
+            _StatsGrid(isAdmin: isAdmin),
             const SizedBox(height: AppTheme.spacingLG),
 
             // Upcoming Events
@@ -105,21 +112,23 @@ class DashboardScreen extends ConsumerWidget {
             _UpcomingEventsSection(),
             const SizedBox(height: AppTheme.spacingLG),
 
-            // Upcoming Birthdays
-            _SectionHeader(
-              title: 'Upcoming Birthdays',
-              icon: Icons.cake_outlined,
-              actionLabel: 'All Members',
-              onAction: () => context.go(AppRoutes.members),
-            ),
-            _UpcomingBirthdaysSection(),
-            const SizedBox(height: AppTheme.spacingLG),
+            // 7-Day Celebrations (Admin-only)
+            if (isAdmin) ...[
+              _SectionHeader(
+                title: '7-Day Celebrations',
+                icon: Icons.celebration_outlined,
+                actionLabel: 'All Members',
+                onAction: () => context.go(AppRoutes.members),
+              ),
+              _UpcomingCelebrationsSection(),
+              const SizedBox(height: AppTheme.spacingLG),
+            ],
 
-            // Recent News
+            // Recent Press
             _SectionHeader(
-              title: 'Recent News',
+              title: 'Recent Press',
               icon: Icons.newspaper_outlined,
-              actionLabel: 'All News',
+              actionLabel: 'All Press',
               onAction: () => context.go(AppRoutes.news),
             ),
             _RecentNewsSection(),
@@ -141,17 +150,19 @@ class DashboardScreen extends ConsumerWidget {
 // ─── Stats Grid ─────────────────────────────────────────────────
 
 class _StatsGrid extends ConsumerWidget {
+  final bool isAdmin;
+
+  const _StatsGrid({required this.isAdmin});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statsAsync = ref.watch(dashboardStatsProvider);
-    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMD),
       child: statsAsync.when(
         data: (stats) => Column(
           children: [
-            // Row 1: 3 compact stat cards
             Row(
               children: [
                 Expanded(
@@ -159,8 +170,20 @@ class _StatsGrid extends ConsumerWidget {
                     title: 'Members',
                     icon: Icons.people_outline,
                     color: AppTheme.dynamicPrimary(context),
-                    value: stats.memberCount,
+                    value: stats.activeMemberCount,
                     onTap: () => context.go(AppRoutes.members),
+                    compact: true,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _StatCard(
+                    title: 'Upcoming',
+                    subtitle: 'Events',
+                    icon: Icons.event_outlined,
+                    color: AppTheme.dynamicPrimary(context),
+                    value: stats.upcomingEventCount,
+                    onTap: () => context.push(AppRoutes.calendar),
                     compact: true,
                   ),
                 ),
@@ -171,33 +194,8 @@ class _StatsGrid extends ConsumerWidget {
                       title: 'Donors',
                       icon: Icons.volunteer_activism_outlined,
                       color: AppTheme.dynamicSecondary(context),
-                      value: stats.donorCount,
+                      value: stats.donorCount ?? 0,
                       onTap: () => context.go(AppRoutes.donors),
-                      compact: true,
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatCard(
-                    title: 'Projects',
-                    icon: Icons.folder_outlined,
-                    color: AppTheme.dynamicPrimary(context),
-                    value: stats.activeProjectCount,
-                    onTap: () => context.go(AppRoutes.projects),
-                    compact: true,
-                  ),
-                ),
-                if (!isAdmin) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
-                      title: 'This Month',
-                      subtitle: 'Events',
-                      icon: Icons.event_outlined,
-                      color: AppTheme.dynamicPrimary(context),
-                      value: stats.thisMonthEvents,
-                      onTap: () => context.push(AppRoutes.calendar),
                       compact: true,
                     ),
                   ),
@@ -206,24 +204,25 @@ class _StatsGrid extends ConsumerWidget {
             ),
             if (isAdmin) ...[
               const SizedBox(height: 10),
-              // Row 2: Events card + Donations card
               Row(
                 children: [
                   Expanded(
                     child: _StatCard(
-                      title: 'This Month',
-                      subtitle: 'Events',
-                      icon: Icons.event_outlined,
-                      color: AppTheme.dynamicPrimary(context),
-                      value: stats.thisMonthEvents,
-                      onTap: () => context.push(AppRoutes.calendar),
+                      title: 'Celebrations',
+                      subtitle: 'Next 7 Days',
+                      icon: Icons.cake_outlined,
+                      color: AppTheme.dynamicSecondary(context),
+                      value: stats.totalCelebrationsCount,
+                      onTap: () => context.go(AppRoutes.members),
                       compact: true,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
-                    child: _DonationStatCard(totalDonations: stats.totalDonations),
+                    child: _DonationStatCard(
+                      totalDonations: stats.thisMonthDonationTotal ?? 0,
+                    ),
                   ),
                 ],
               ),
@@ -237,27 +236,28 @@ class _StatsGrid extends ConsumerWidget {
                 const Expanded(child: ShimmerCard(height: 90)),
                 const SizedBox(width: 10),
                 const Expanded(child: ShimmerCard(height: 90)),
-                const SizedBox(width: 10),
-                const Expanded(child: ShimmerCard(height: 90)),
+                if (isAdmin) ...[
+                  const SizedBox(width: 10),
+                  const Expanded(child: ShimmerCard(height: 90)),
+                ],
               ],
             ),
             if (isAdmin) ...[
               const SizedBox(height: 10),
               Row(
-                children: [
-                  const Expanded(child: ShimmerCard(height: 80)),
-                  const SizedBox(width: 10),
-                  const Expanded(flex: 2, child: ShimmerCard(height: 80)),
+                children: const [
+                  Expanded(child: ShimmerCard(height: 80)),
+                  SizedBox(width: 10),
+                  Expanded(flex: 2, child: ShimmerCard(height: 80)),
                 ],
               ),
             ],
           ],
         ),
-        error: (_, __) => Center(
-          child: Text(
-            'Could not load stats. Pull to refresh.',
-            style: TextStyle(color: AppTheme.dynamicTextSecondary(context)),
-          ),
+        error: (_, __) => _buildErrorCard(
+          context,
+          message: 'Could not load dashboard stats',
+          onRetry: () => ref.invalidate(dashboardStatsProvider),
         ),
       ),
     );
@@ -319,6 +319,8 @@ class _StatCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               subtitle ?? title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AppTheme.dynamicTextSecondary(context),
                     fontWeight: FontWeight.w500,
@@ -375,7 +377,7 @@ class _DonationStatCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Total Donations',
+                    'This Month Donations',
                     style: TextStyle(
                       color: Colors.white70,
                       fontSize: 12,
@@ -518,10 +520,13 @@ class _UpcomingEventsSection extends ConsumerWidget {
           itemBuilder: (context, index) => const ShimmerCard(),
         ),
       ),
-      error: (_, __) => _buildEmptyCard(
-        context,
-        icon: Icons.error_outline,
-        message: 'Could not load events',
+      error: (_, __) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMD),
+        child: _buildErrorCard(
+          context,
+          message: 'Could not load upcoming events',
+          onRetry: () => ref.invalidate(upcomingEventsProvider),
+        ),
       ),
     );
   }
@@ -556,7 +561,6 @@ class _EventCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Date badge
             Row(
               children: [
                 Container(
@@ -599,8 +603,6 @@ class _EventCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-
-            // Title
             Text(
               event.displayTitle,
               maxLines: 2,
@@ -610,8 +612,6 @@ class _EventCard extends StatelessWidget {
                   ),
             ),
             const Spacer(),
-
-            // Project + time
             Row(
               children: [
                 if (event.projectName != null) ...[
@@ -657,105 +657,137 @@ class _EventCard extends StatelessWidget {
   }
 }
 
-// ─── Upcoming Birthdays Section ─────────────────────────────────
+// ─── Upcoming Celebrations Section (Admin-Only) ─────────────────
 
-class _UpcomingBirthdaysSection extends ConsumerWidget {
+class _UpcomingCelebrationsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final birthdaysAsync = ref.watch(upcomingBirthdaysProvider);
+    final anniversariesAsync = ref.watch(upcomingAnniversariesProvider);
 
-    return birthdaysAsync.when(
-      data: (members) {
-        if (members.isEmpty) {
-          return _buildEmptyCard(
+    if (birthdaysAsync.isLoading || anniversariesAsync.isLoading) {
+      return const ShimmerListColumn(itemCount: 3);
+    }
+
+    if (birthdaysAsync.hasError || anniversariesAsync.hasError) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMD),
+        child: _buildErrorCard(
+          context,
+          message: 'Could not load 7-day celebrations',
+          onRetry: () {
+            ref.invalidate(upcomingBirthdaysProvider);
+            ref.invalidate(upcomingAnniversariesProvider);
+          },
+        ),
+      );
+    }
+
+    final birthdays = birthdaysAsync.value ?? const <Member>[];
+    final anniversaries = anniversariesAsync.value ?? const <Member>[];
+
+    final entries = <({Member member, bool isBirthday, int days, DateTime? date})>[
+      for (final m in birthdays)
+        (
+          member: m,
+          isBirthday: true,
+          days: m.daysUntilBirthday,
+          date: m.dateOfBirth,
+        ),
+      for (final m in anniversaries)
+        (
+          member: m,
+          isBirthday: false,
+          days: m.daysUntilAnniversary,
+          date: m.weddingAnniversary,
+        ),
+    ]..sort((a, b) => a.days.compareTo(b.days));
+
+    if (entries.isEmpty) {
+      return _buildEmptyCard(
+        context,
+        icon: Icons.celebration_outlined,
+        message: 'No birthdays or anniversaries in the next 7 days',
+      );
+    }
+
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return Column(
+      children: entries.take(5).map((entry) {
+        final member = entry.member;
+        final days = entry.days;
+        return Container(
+          margin: const EdgeInsets.symmetric(
+            horizontal: AppTheme.spacingMD,
+            vertical: 4,
+          ),
+          decoration: AppTheme.adaptiveCardDecoration(
             context,
-            icon: Icons.cake_outlined,
-            message: 'No upcoming birthdays this week',
-          );
-        }
-
-        final primary = Theme.of(context).colorScheme.primary;
-
-        return Column(
-          children: members.take(5).map((member) {
-            final days = member.daysUntilBirthday;
-            return Container(
-              margin: const EdgeInsets.symmetric(
-                horizontal: AppTheme.spacingMD,
+            radius: AppTheme.radiusMedium,
+          ),
+          child: ListTile(
+            onTap: () => context.push('/members/${member.id}'),
+            leading: CircleAvatar(
+              backgroundColor: days == 0
+                  ? AppTheme.secondaryColor
+                  : primary.withValues(alpha: 0.12),
+              child: days == 0
+                  ? Text(
+                      entry.isBirthday ? '🎂' : '💍',
+                      style: const TextStyle(fontSize: 18),
+                    )
+                  : Icon(
+                      entry.isBirthday
+                          ? Icons.cake_outlined
+                          : Icons.favorite_outline,
+                      color: primary,
+                      size: 20,
+                    ),
+            ),
+            title: Text(
+              member.name,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            subtitle: Text(
+              '${entry.isBirthday ? 'Birthday' : 'Anniversary'}'
+              '${entry.date != null ? ' · ${DateFormat('MMM d').format(entry.date!)}' : ''}',
+              style: TextStyle(
+                color: AppTheme.dynamicTextSecondary(context),
+                fontSize: 12,
+              ),
+            ),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
                 vertical: 4,
               ),
-              decoration: AppTheme.adaptiveCardDecoration(
-                context,
-                radius: AppTheme.radiusMedium,
+              decoration: BoxDecoration(
+                color: days == 0
+                    ? AppTheme.secondaryColor.withValues(alpha: 0.15)
+                    : primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
               ),
-              child: ListTile(
-                onTap: () => context.push('/members/${member.id}'),
-                leading: CircleAvatar(
-                  backgroundColor: days == 0
-                      ? AppTheme.secondaryColor
-                      : primary.withValues(alpha: 0.12),
-                  child: days == 0
-                      ? const Text('🎂', style: TextStyle(fontSize: 18))
-                      : Text(
-                          member.initials,
-                          style: TextStyle(
-                            color: primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                ),
-                title: Text(
-                  member.name,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                subtitle: Text(
-                  member.dateOfBirth != null
-                      ? DateFormat('MMM d').format(member.dateOfBirth!)
-                      : '',
-                  style: TextStyle(
-                    color: AppTheme.dynamicTextSecondary(context),
-                    fontSize: 12,
-                  ),
-                ),
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: days == 0
-                        ? AppTheme.secondaryColor.withValues(alpha: 0.15)
-                        : primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-                  ),
-                  child: Text(
-                    days == 0
-                        ? 'Today! 🎉'
-                        : days == 1
-                            ? 'Tomorrow'
-                            : 'In $days days',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: days == 0
-                          ? (Theme.of(context).brightness == Brightness.dark
-                              ? AppTheme.darkSecondary
-                              : AppTheme.secondaryDark)
-                          : primary,
-                    ),
-                  ),
+              child: Text(
+                days == 0
+                    ? 'Today! 🎉'
+                    : days == 1
+                        ? 'Tomorrow'
+                        : 'In $days days',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: days == 0
+                      ? (Theme.of(context).brightness == Brightness.dark
+                          ? AppTheme.darkSecondary
+                          : AppTheme.secondaryDark)
+                      : primary,
                 ),
               ),
-            );
-          }).toList(),
+            ),
+          ),
         );
-      },
-      loading: () => const ShimmerListColumn(itemCount: 3),
-      error: (_, __) => _buildEmptyCard(
-        context,
-        icon: Icons.error_outline,
-        message: 'Could not load birthdays',
-      ),
+      }).toList(),
     );
   }
 }
@@ -773,12 +805,23 @@ class _RecentNewsSection extends ConsumerWidget {
           return _buildEmptyCard(
             context,
             icon: Icons.newspaper_outlined,
-            message: 'No recent news',
+            message: 'No recent press coverage',
           );
         }
 
         return Column(
           children: newsItems.take(3).map((newsItem) {
+            final Color iconColor = switch (newsItem.type) {
+              NewsType.video => AppTheme.videoIndicatorColor,
+              NewsType.clipping => AppTheme.secondaryDark,
+              NewsType.article => AppTheme.dynamicInfoAccent(context),
+            };
+            final IconData iconData = switch (newsItem.type) {
+              NewsType.video => Icons.play_circle_outline,
+              NewsType.clipping => Icons.newspaper_outlined,
+              NewsType.article => Icons.article_outlined,
+            };
+
             return Container(
               margin: const EdgeInsets.symmetric(
                 horizontal: AppTheme.spacingMD,
@@ -794,18 +837,10 @@ class _RecentNewsSection extends ConsumerWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: newsItem.isVideo
-                        ? AppTheme.videoIndicatorColor.withValues(alpha: 0.12)
-                        : AppTheme.dynamicInfoAccent(context).withValues(alpha: 0.12),
+                    color: iconColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                   ),
-                  child: Icon(
-                    newsItem.isVideo
-                        ? Icons.play_circle_outline
-                        : Icons.article_outlined,
-                    color: newsItem.isVideo ? AppTheme.videoIndicatorColor : AppTheme.dynamicInfoAccent(context),
-                    size: 20,
-                  ),
+                  child: Icon(iconData, color: iconColor, size: 20),
                 ),
                 title: Text(
                   newsItem.title,
@@ -814,7 +849,7 @@ class _RecentNewsSection extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 subtitle: Text(
-                  '${newsItem.sourceName} · ${DateFormat('MMM d').format(newsItem.publishedDate)}',
+                  '${newsItem.source} · ${DateFormat('MMM d').format(newsItem.publishedDate)}',
                   style: TextStyle(
                     color: AppTheme.dynamicTextSecondary(context),
                     fontSize: 12,
@@ -830,16 +865,19 @@ class _RecentNewsSection extends ConsumerWidget {
         );
       },
       loading: () => const ShimmerListColumn(itemCount: 3),
-      error: (_, __) => _buildEmptyCard(
-        context,
-        icon: Icons.error_outline,
-        message: 'Could not load news',
+      error: (_, __) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacingMD),
+        child: _buildErrorCard(
+          context,
+          message: 'Could not load recent press items',
+          onRetry: () => ref.invalidate(recentNewsProvider),
+        ),
       ),
     );
   }
 }
 
-// ─── Helper ─────────────────────────────────────────────────────
+// ─── Helpers ────────────────────────────────────────────────────
 
 Widget _buildEmptyCard(
   BuildContext context, {
@@ -858,12 +896,14 @@ Widget _buildEmptyCard(
       children: [
         Icon(icon, size: 20, color: AppTheme.dynamicTextHint(context)),
         const SizedBox(width: 8),
-        Text(
-          message,
-          style: TextStyle(
-            color: AppTheme.dynamicTextSecondary(context),
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
+        Flexible(
+          child: Text(
+            message,
+            style: TextStyle(
+              color: AppTheme.dynamicTextSecondary(context),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],
@@ -871,3 +911,40 @@ Widget _buildEmptyCard(
   );
 }
 
+Widget _buildErrorCard(
+  BuildContext context, {
+  required String message,
+  required VoidCallback onRetry,
+}) {
+  return Container(
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppTheme.spacingMD,
+      vertical: AppTheme.spacingSM,
+    ),
+    decoration: AppTheme.adaptiveCardDecoration(
+      context,
+      radius: AppTheme.radiusMedium,
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.error_outline, size: 20, color: AppTheme.errorColor),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            message,
+            style: TextStyle(
+              color: AppTheme.dynamicTextSecondary(context),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: const Text('Retry'),
+        ),
+      ],
+    ),
+  );
+}

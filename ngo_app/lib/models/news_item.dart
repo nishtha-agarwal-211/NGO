@@ -1,139 +1,180 @@
 import 'enums.dart';
 
-/// NewsItem model — maps to the `news_items` table in Supabase.
+/// NewsItem model — maps to PRD v2.0 `public.news_item` in Supabase.
 class NewsItem {
   final String id;
   final String title;
-  final String sourceName;
-  final NewsType newsType;
-  final String? articleUrl;
-  final String? youtubeUrl;
-  final String? clippingImageUrl;
-  final String? clippingStoragePath;
-  final String? linkedProjectId;
-  final String? linkedEventId;
+  final String source;
   final DateTime publishedDate;
-  final String? summary;
+  final NewsType type;
+  final String? link;
+  final String? filePath;
+  final String? projectId;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? createdBy;
+  final DateTime? deletedAt;
 
-  // Joined fields
-  final String? linkedProjectName;
+  // Joined / transient fields
+  final String? projectName;
+  final String? clippingImageUrl;
 
   const NewsItem({
     required this.id,
     required this.title,
-    required this.sourceName,
-    required this.newsType,
-    this.articleUrl,
-    this.youtubeUrl,
-    this.clippingImageUrl,
-    this.clippingStoragePath,
-    this.linkedProjectId,
-    this.linkedEventId,
+    required this.source,
     required this.publishedDate,
-    this.summary,
+    required this.type,
+    this.link,
+    this.filePath,
+    this.projectId,
     required this.createdAt,
     required this.updatedAt,
-    this.linkedProjectName,
+    this.createdBy,
+    this.deletedAt,
+    this.projectName,
+    this.clippingImageUrl,
   });
 
   factory NewsItem.fromJson(Map<String, dynamic> json) {
+    final projectObj = json['project'] as Map<String, dynamic>?;
     return NewsItem(
       id: json['id'] as String,
       title: json['title'] as String,
-      sourceName: json['source_name'] as String,
-      newsType: NewsType.fromString(json['news_type'] as String? ?? 'article'),
-      articleUrl: json['article_url'] as String?,
-      youtubeUrl: json['youtube_url'] as String?,
-      clippingImageUrl: json['clipping_image_url'] as String?,
-      clippingStoragePath: json['clipping_storage_path'] as String?,
-      linkedProjectId: json['linked_project_id'] as String?,
-      linkedEventId: json['linked_event_id'] as String?,
+      source: json['source'] as String,
       publishedDate: DateTime.parse(json['published_date'] as String),
-      summary: json['summary'] as String?,
+      type: NewsType.fromString(json['type'] as String? ?? 'article'),
+      link: json['link'] as String?,
+      filePath: json['file_path'] as String?,
+      projectId: json['project_id'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
-      linkedProjectName: json['projects'] != null ? json['projects']['name'] as String? : null,
+      createdBy: json['created_by'] as String?,
+      deletedAt: json['deleted_at'] != null
+          ? DateTime.parse(json['deleted_at'] as String)
+          : null,
+      projectName: projectObj?['name'] as String?,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'title': title,
-      'source_name': sourceName,
-      'news_type': newsType.name,
-      'article_url': articleUrl,
-      'youtube_url': youtubeUrl,
-      'clipping_image_url': clippingImageUrl,
-      'clipping_storage_path': clippingStoragePath,
-      'linked_project_id': linkedProjectId,
-      'linked_event_id': linkedEventId,
+      'source': source,
       'published_date': publishedDate.toIso8601String().split('T').first,
-      'summary': summary,
+      'type': type.dbValue,
+      'link': link,
+      'file_path': filePath,
+      'project_id': projectId,
     };
   }
 
   NewsItem copyWith({
     String? id,
     String? title,
-    String? sourceName,
-    NewsType? newsType,
-    String? articleUrl,
-    String? youtubeUrl,
-    String? clippingImageUrl,
-    String? clippingStoragePath,
-    String? linkedProjectId,
-    String? linkedEventId,
+    String? source,
     DateTime? publishedDate,
-    String? summary,
+    NewsType? type,
+    String? link,
+    String? filePath,
+    String? projectId,
     DateTime? createdAt,
     DateTime? updatedAt,
-    String? linkedProjectName,
+    String? createdBy,
+    DateTime? deletedAt,
+    String? projectName,
+    String? clippingImageUrl,
   }) {
     return NewsItem(
       id: id ?? this.id,
       title: title ?? this.title,
-      sourceName: sourceName ?? this.sourceName,
-      newsType: newsType ?? this.newsType,
-      articleUrl: articleUrl ?? this.articleUrl,
-      youtubeUrl: youtubeUrl ?? this.youtubeUrl,
-      clippingImageUrl: clippingImageUrl ?? this.clippingImageUrl,
-      clippingStoragePath: clippingStoragePath ?? this.clippingStoragePath,
-      linkedProjectId: linkedProjectId ?? this.linkedProjectId,
-      linkedEventId: linkedEventId ?? this.linkedEventId,
+      source: source ?? this.source,
       publishedDate: publishedDate ?? this.publishedDate,
-      summary: summary ?? this.summary,
+      type: type ?? this.type,
+      link: link ?? this.link,
+      filePath: filePath ?? this.filePath,
+      projectId: projectId ?? this.projectId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      linkedProjectName: linkedProjectName ?? this.linkedProjectName,
+      createdBy: createdBy ?? this.createdBy,
+      deletedAt: deletedAt ?? this.deletedAt,
+      projectName: projectName ?? this.projectName,
+      clippingImageUrl: clippingImageUrl ?? this.clippingImageUrl,
     );
   }
 
-  bool get isVideo => newsType == NewsType.video;
-  bool get isArticle => newsType == NewsType.article;
+  bool get isVideo => type == NewsType.video;
+  bool get isArticle => type == NewsType.article;
+  bool get isClipping => type == NewsType.clipping;
+  bool get hasClippingImage => filePath != null && filePath!.isNotEmpty;
 
-  /// Extract YouTube video ID from URL for embedding.
+  /// Extract YouTube video ID from [link] (supports youtube.com, youtu.be, shorts).
   String? get youtubeVideoId {
-    if (youtubeUrl == null) return null;
-    final uri = Uri.tryParse(youtubeUrl!);
+    if (link == null || link!.trim().isEmpty) return null;
+    final uri = Uri.tryParse(link!.trim());
     if (uri == null) return null;
+    final host = uri.host.toLowerCase();
 
-    // Handle youtu.be/VIDEO_ID
-    if (uri.host.contains('youtu.be')) {
+    if (host == 'youtu.be' || host.endsWith('.youtu.be')) {
       return uri.pathSegments.isNotEmpty ? uri.pathSegments.first : null;
     }
-    // Handle youtube.com/watch?v=VIDEO_ID
-    if (uri.host.contains('youtube.com')) {
-      return uri.queryParameters['v'];
+    if (host.contains('youtube.com')) {
+      if (uri.queryParameters['v'] != null &&
+          uri.queryParameters['v']!.isNotEmpty) {
+        return uri.queryParameters['v'];
+      }
+      if (uri.pathSegments.length >= 2 &&
+          (uri.pathSegments.first == 'shorts' ||
+              uri.pathSegments.first == 'embed')) {
+        return uri.pathSegments[1];
+      }
     }
     return null;
   }
+
+  /// Extract Vimeo video ID from [link].
+  String? get vimeoVideoId {
+    if (link == null || link!.trim().isEmpty) return null;
+    final uri = Uri.tryParse(link!.trim());
+    if (uri == null) return null;
+    final host = uri.host.toLowerCase();
+    if (!host.contains('vimeo.com')) return null;
+
+    for (final segment in uri.pathSegments.reversed) {
+      if (RegExp(r'^\d+$').hasMatch(segment)) {
+        return segment;
+      }
+    }
+    return null;
+  }
+
+  bool get isYoutubeUrl => youtubeVideoId != null;
+  bool get isVimeoUrl => vimeoVideoId != null;
 
   /// Thumbnail URL for YouTube video.
   String? get youtubeThumbnailUrl {
     final videoId = youtubeVideoId;
     if (videoId == null) return null;
     return 'https://img.youtube.com/vi/$videoId/hqdefault.jpg';
+  }
+
+  /// Validates that [rawUrl] is a valid YouTube or Vimeo link for video news items.
+  static bool isValidVideoUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    final probe = NewsItem(
+      id: '',
+      title: '',
+      source: '',
+      publishedDate: DateTime(2026),
+      type: NewsType.video,
+      link: trimmed,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+    return probe.isYoutubeUrl || probe.isVimeoUrl;
   }
 }

@@ -10,15 +10,16 @@ import 'package:intl/intl.dart';
 
 import '../../config/constants.dart';
 import '../../config/theme.dart';
-import '../../models/news_item.dart';
 import '../../models/enums.dart';
+import '../../models/news_item.dart';
 import '../../services/news_service.dart';
 import '../../services/project_service.dart';
 import '../../utils/error_utils.dart';
+import '../../utils/media_utils.dart';
 
-
-/// News form screen — admin-only, for creating/editing news items.
-/// Supports article URL, YouTube URL, clipping image upload, and project linking.
+/// Press item form screen — admin-only, for creating/editing `public.news_item`.
+/// Supports article URLs, newspaper clippings (uploaded to private R2),
+/// YouTube/Vimeo video links, and optional project linking.
 class NewsFormScreen extends ConsumerStatefulWidget {
   final String? newsId;
 
@@ -33,16 +34,15 @@ class NewsFormScreen extends ConsumerStatefulWidget {
 class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
-  final _sourceNameController = TextEditingController();
-  final _articleUrlController = TextEditingController();
-  final _youtubeUrlController = TextEditingController();
-  final _summaryController = TextEditingController();
+  final _sourceController = TextEditingController();
+  final _linkController = TextEditingController();
 
-  NewsType _newsType = NewsType.article;
+  NewsType _type = NewsType.article;
   DateTime _publishedDate = DateTime.now();
-  String? _linkedProjectId;
+  String? _projectId;
+  String? _filePath;
+  String? _originalFilePath;
   String? _clippingImageUrl;
-  String? _clippingStoragePath;
   XFile? _pendingClippingFile;
   bool _isSaving = false;
   bool _isLoading = false;
@@ -58,32 +58,28 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
   @override
   void dispose() {
     _titleController.dispose();
-    _sourceNameController.dispose();
-    _articleUrlController.dispose();
-    _youtubeUrlController.dispose();
-    _summaryController.dispose();
+    _sourceController.dispose();
+    _linkController.dispose();
     super.dispose();
   }
 
   Future<void> _loadExistingItem() async {
     setState(() => _isLoading = true);
     try {
-      final newsItem = await ref
-          .read(newsServiceProvider)
-          .getNewsItemById(widget.newsId!);
+      final newsItem =
+          await ref.read(newsServiceProvider).getNewsItemById(widget.newsId!);
 
       if (newsItem != null && mounted) {
         setState(() {
           _titleController.text = newsItem.title;
-          _sourceNameController.text = newsItem.sourceName;
-          _articleUrlController.text = newsItem.articleUrl ?? '';
-          _youtubeUrlController.text = newsItem.youtubeUrl ?? '';
-          _summaryController.text = newsItem.summary ?? '';
-          _newsType = newsItem.newsType;
+          _sourceController.text = newsItem.source;
+          _linkController.text = newsItem.link ?? '';
+          _type = newsItem.type;
           _publishedDate = newsItem.publishedDate;
-          _linkedProjectId = newsItem.linkedProjectId;
+          _projectId = newsItem.projectId;
+          _filePath = newsItem.filePath;
+          _originalFilePath = newsItem.filePath;
           _clippingImageUrl = newsItem.clippingImageUrl;
-          _clippingStoragePath = newsItem.clippingStoragePath;
         });
       }
     } catch (e) {
@@ -103,7 +99,7 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isEditing ? 'Edit News Item' : 'Add News Item'),
+        title: Text(widget.isEditing ? 'Edit Press Item' : 'Add Press Item'),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -112,7 +108,7 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(AppTheme.spacingMD),
                 children: [
-                  // News Type selector
+                  // Press Type selector
                   Text(
                     'Type',
                     style: Theme.of(context).textTheme.titleSmall,
@@ -124,19 +120,28 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                         child: _TypeCard(
                           label: 'Article',
                           icon: Icons.article_outlined,
-                          isSelected: _newsType == NewsType.article,
+                          isSelected: _type == NewsType.article,
                           onTap: () =>
-                              setState(() => _newsType = NewsType.article),
+                              setState(() => _type = NewsType.article),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _TypeCard(
+                          label: 'Clipping',
+                          icon: Icons.newspaper_outlined,
+                          isSelected: _type == NewsType.clipping,
+                          onTap: () =>
+                              setState(() => _type = NewsType.clipping),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: _TypeCard(
                           label: 'Video',
                           icon: Icons.play_circle_outline,
-                          isSelected: _newsType == NewsType.video,
-                          onTap: () =>
-                              setState(() => _newsType = NewsType.video),
+                          isSelected: _type == NewsType.video,
+                          onTap: () => setState(() => _type = NewsType.video),
                         ),
                       ),
                     ],
@@ -162,16 +167,16 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
 
                   // Source Name
                   TextFormField(
-                    controller: _sourceNameController,
+                    controller: _sourceController,
                     decoration: const InputDecoration(
-                      labelText: 'Source Name *',
+                      labelText: 'Source *',
                       prefixIcon: Icon(Icons.source_outlined),
-                      hintText: 'e.g. Times of India, YouTube',
+                      hintText: 'e.g. Times of India, YouTube, Vimeo',
                     ),
                     textCapitalization: TextCapitalization.words,
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
-                        return 'Source name is required';
+                        return 'Source is required';
                       }
                       return null;
                     },
@@ -183,10 +188,9 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                     onTap: _pickDate,
                     child: AbsorbPointer(
                       child: TextFormField(
-                        decoration: InputDecoration(
+                        decoration: const InputDecoration(
                           labelText: 'Published Date',
-                          prefixIcon: const Icon(Icons.calendar_today),
-                          hintText: DateFormat('MMM d, yyyy').format(_publishedDate),
+                          prefixIcon: Icon(Icons.calendar_today),
                         ),
                         controller: TextEditingController(
                           text: DateFormat('MMM d, yyyy').format(_publishedDate),
@@ -196,80 +200,83 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // Article URL (shown for articles)
-                  if (_newsType == NewsType.article) ...[
-                    TextFormField(
-                      controller: _articleUrlController,
-                      decoration: const InputDecoration(
-                        labelText: 'Article URL',
-                        prefixIcon: Icon(Icons.link),
-                        hintText: 'https://...',
+                  // Link (required for Video, optional for Article/Clipping if clipping image exists)
+                  TextFormField(
+                    controller: _linkController,
+                    decoration: InputDecoration(
+                      labelText: _type == NewsType.video
+                          ? 'YouTube or Vimeo URL *'
+                          : 'Link (URL)',
+                      prefixIcon: Icon(
+                        _type == NewsType.video
+                            ? Icons.play_circle_outline
+                            : Icons.link,
                       ),
-                      keyboardType: TextInputType.url,
+                      hintText: _type == NewsType.video
+                          ? 'https://youtube.com/watch?v=... or https://vimeo.com/...'
+                          : 'https://...',
                     ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  // YouTube URL (shown for videos)
-                  if (_newsType == NewsType.video) ...[
-                    TextFormField(
-                      controller: _youtubeUrlController,
-                      decoration: const InputDecoration(
-                        labelText: 'YouTube URL',
-                        prefixIcon: Icon(Icons.play_circle_outline),
-                        hintText: 'https://youtube.com/watch?v=...',
-                      ),
-                      keyboardType: TextInputType.url,
-                    ),
-                    const SizedBox(height: 16),
-                  ],
+                    keyboardType: TextInputType.url,
+                    validator: (value) {
+                      final trimmed = value?.trim() ?? '';
+                      if (_type == NewsType.video) {
+                        if (trimmed.isEmpty) {
+                          return 'Please enter a YouTube or Vimeo link';
+                        }
+                        if (!NewsItem.isValidVideoUrl(trimmed)) {
+                          return 'Enter a valid YouTube or Vimeo URL';
+                        }
+                        return null;
+                      }
+                      if (trimmed.isNotEmpty) {
+                        final uri = Uri.tryParse(trimmed);
+                        if (uri == null ||
+                            (uri.scheme != 'http' && uri.scheme != 'https')) {
+                          return 'Enter a valid http/https URL';
+                        }
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
 
                   // Linked Project
                   projectsAsync.when(
-                    data: (projects) => DropdownButtonFormField<String>(
-                      value: _linkedProjectId,
+                    data: (projects) => DropdownButtonFormField<String?>(
+                      value: _projectId,
                       decoration: const InputDecoration(
                         labelText: 'Linked Project (optional)',
                         prefixIcon: Icon(Icons.folder_outlined),
                       ),
                       items: [
-                        const DropdownMenuItem<String>(
+                        const DropdownMenuItem<String?>(
                           value: null,
                           child: Text('None'),
                         ),
-                        ...projects.map((p) => DropdownMenuItem(
+                        ...projects.map((p) => DropdownMenuItem<String?>(
                               value: p.id,
                               child: Text(p.name),
                             )),
                       ],
                       onChanged: (value) =>
-                          setState(() => _linkedProjectId = value),
+                          setState(() => _projectId = value),
                     ),
                     loading: () => const LinearProgressIndicator(),
                     error: (_, __) => const SizedBox(),
                   ),
-                  const SizedBox(height: 16),
-
-                  // Summary
-                  TextFormField(
-                    controller: _summaryController,
-                    decoration: const InputDecoration(
-                      labelText: 'Summary',
-                      prefixIcon: Icon(Icons.notes),
-                      alignLabelWithHint: true,
-                    ),
-                    maxLines: 5,
-                    textCapitalization: TextCapitalization.sentences,
-                  ),
                   const SizedBox(height: 24),
 
-                  // Clipping image
+                  // Clipping image (stored in private R2)
                   Text(
-                    'Clipping Image (optional)',
+                    _type == NewsType.clipping
+                        ? 'Clipping Image *'
+                        : 'Clipping Image (optional)',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
-                  if (_clippingImageUrl != null)
+                  if (_pendingClippingFile != null ||
+                      (_clippingImageUrl != null &&
+                          _clippingImageUrl!.isNotEmpty))
                     Stack(
                       children: [
                         _buildClippingPreview(),
@@ -279,8 +286,9 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                           child: IconButton.filled(
                             onPressed: () {
                               setState(() {
+                                _pendingClippingFile = null;
                                 _clippingImageUrl = null;
-                                _clippingStoragePath = null;
+                                _filePath = null;
                               });
                             },
                             icon: const Icon(Icons.close, size: 18),
@@ -296,7 +304,7 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                     OutlinedButton.icon(
                       onPressed: _pickClippingImage,
                       icon: const Icon(Icons.add_photo_alternate_outlined),
-                      label: const Text('Upload Clipping'),
+                      label: const Text('Upload Clipping Image'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(double.infinity, 48),
                       ),
@@ -330,7 +338,6 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
     );
   }
 
-  /// Preview the pending local file without decoding it at full resolution.
   Widget _buildClippingPreview() {
     final pending = _pendingClippingFile;
 
@@ -355,6 +362,7 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
               ))
         : CachedNetworkImage(
             imageUrl: _clippingImageUrl!,
+            cacheKey: _filePath,
             height: 150,
             width: double.infinity,
             fit: BoxFit.cover,
@@ -399,33 +407,37 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
 
     if (xFile == null) return;
 
-    // For new items, we'll upload after saving
-    // For existing items, upload immediately
-    if (widget.isEditing) {
-      try {
-        final url = await ref
-            .read(newsServiceProvider)
-            .uploadClippingImage(widget.newsId!, xFile);
+    try {
+      await MediaUtils.validateImageFile(xFile);
+      if (mounted) {
         setState(() {
-          _clippingImageUrl = url;
+          _pendingClippingFile = xFile;
         });
-      } catch (e) {
-        if (mounted) {
-          ErrorUtils.showErrorSnackBar(context, e);
-        }
       }
-    } else {
-      // Store XFile temporarily — will upload after news item is created
-      setState(() {
-        _pendingClippingFile = xFile;
-        _clippingImageUrl = xFile.path; // temp local path for preview
-        _clippingStoragePath = 'pending_upload';
-      });
+    } catch (e) {
+      if (mounted) {
+        ErrorUtils.showErrorSnackBar(context, e);
+      }
     }
   }
 
   Future<void> _saveNewsItem() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final linkText = _linkController.text.trim();
+    final hasLink = linkText.isNotEmpty;
+    final hasClipping =
+        _pendingClippingFile != null || (_filePath != null && _filePath!.isNotEmpty);
+
+    if (!hasLink && !hasClipping) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please provide a link or upload a clipping image.'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
 
@@ -433,88 +445,63 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
       final newsService = ref.read(newsServiceProvider);
       final now = DateTime.now();
 
+      final item = NewsItem(
+        id: widget.newsId ?? '',
+        title: _titleController.text.trim(),
+        source: _sourceController.text.trim(),
+        publishedDate: _publishedDate,
+        type: _type,
+        link: hasLink ? linkText : null,
+        filePath: _filePath,
+        projectId: _projectId,
+        createdAt: now,
+        updatedAt: now,
+      );
+
       if (widget.isEditing) {
-        // Update existing
-        final updated = NewsItem(
-          id: widget.newsId!,
-          title: _titleController.text.trim(),
-          sourceName: _sourceNameController.text.trim(),
-          newsType: _newsType,
-          articleUrl: _articleUrlController.text.trim().isEmpty
-              ? null
-              : _articleUrlController.text.trim(),
-          youtubeUrl: _youtubeUrlController.text.trim().isEmpty
-              ? null
-              : _youtubeUrlController.text.trim(),
-          clippingImageUrl: _clippingStoragePath == 'pending_upload'
-              ? null
-              : _clippingImageUrl,
-          clippingStoragePath: _clippingStoragePath == 'pending_upload'
-              ? null
-              : _clippingStoragePath,
-          linkedProjectId: _linkedProjectId,
-          publishedDate: _publishedDate,
-          summary: _summaryController.text.trim().isEmpty
-              ? null
-              : _summaryController.text.trim(),
-          createdAt: now,
-          updatedAt: now,
+        await newsService.updateNewsItem(
+          item,
+          pendingClippingFile: _pendingClippingFile,
+          previousFilePath: _originalFilePath,
         );
-
-        await newsService.updateNewsItem(updated);
       } else {
-        // Create new
-        final newsItem = NewsItem(
-          id: '', // will be auto-generated
-          title: _titleController.text.trim(),
-          sourceName: _sourceNameController.text.trim(),
-          newsType: _newsType,
-          articleUrl: _articleUrlController.text.trim().isEmpty
-              ? null
-              : _articleUrlController.text.trim(),
-          youtubeUrl: _youtubeUrlController.text.trim().isEmpty
-              ? null
-              : _youtubeUrlController.text.trim(),
-          linkedProjectId: _linkedProjectId,
-          publishedDate: _publishedDate,
-          summary: _summaryController.text.trim().isEmpty
-              ? null
-              : _summaryController.text.trim(),
-          createdAt: now,
-          updatedAt: now,
+        await newsService.createNewsItem(
+          item,
+          pendingClippingFile: _pendingClippingFile,
         );
+      }
 
-        final created = await newsService.createNewsItem(newsItem);
-
-        // Upload clipping if pending
-        if (_clippingStoragePath == 'pending_upload' &&
-            _pendingClippingFile != null) {
-          try {
-            final url = await newsService.uploadClippingImage(
-                created.id, _pendingClippingFile!);
-            await newsService.updateNewsItem(created.copyWith(
-              clippingImageUrl: url,
-            ));
-          } catch (_) {
-            // Non-critical — news item was still created
-          }
-        }
+      ref.invalidate(newsListProvider);
+      ref.invalidate(recentNewsProvider);
+      ref.invalidate(newsAvailableYearsProvider);
+      if (widget.isEditing) {
+        ref.invalidate(newsDetailProvider(widget.newsId!));
       }
 
       if (mounted) {
         context.pop();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(widget.isEditing
-                ? 'News item updated'
-                : 'News item created'),
+            content: Text(
+              widget.isEditing ? 'Press item updated' : 'Press item created',
+            ),
             backgroundColor: AppTheme.successColor,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ErrorUtils.showErrorSnackBar(context, e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(ErrorUtils.friendlyMessage(e)),
+            backgroundColor: AppTheme.errorColor,
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: _saveNewsItem,
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -544,18 +531,14 @@ class _TypeCard extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: AppTheme.adaptiveCardDecoration(
           context,
           radius: AppTheme.radiusMedium,
         ).copyWith(
-          color: isSelected
-              ? primary.withValues(alpha: 0.12)
-              : null,
+          color: isSelected ? primary.withValues(alpha: 0.12) : null,
           border: Border.all(
-            color: isSelected
-                ? primary
-                : AppTheme.dynamicBorder(context),
+            color: isSelected ? primary : AppTheme.dynamicBorder(context),
             width: isSelected ? 2 : 1,
           ),
         ),
@@ -563,17 +546,15 @@ class _TypeCard extends StatelessWidget {
           children: [
             Icon(
               icon,
-              size: 32,
-              color: isSelected
-                  ? primary
-                  : AppTheme.dynamicTextHint(context),
+              size: 28,
+              color: isSelected ? primary : AppTheme.dynamicTextHint(context),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               label,
               style: TextStyle(
-                fontWeight:
-                    isSelected ? FontWeight.w700 : FontWeight.w500,
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 color: isSelected
                     ? primary
                     : AppTheme.dynamicTextSecondary(context),

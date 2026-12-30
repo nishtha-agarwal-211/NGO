@@ -1,21 +1,22 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/constants.dart';
 import '../../config/theme.dart';
+import '../../models/enums.dart';
 import '../../models/news_item.dart';
-import '../../services/news_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/news_service.dart';
 import '../../utils/error_utils.dart';
 
-/// News detail screen — shows full news item with YouTube embed,
-/// clipping image, article link, and sharing functionality.
+/// News detail screen — shows full press item with YouTube/Vimeo link,
+/// private R2 clipping image, article link, and admin edit/delete.
 class NewsDetailScreen extends ConsumerWidget {
   final String newsId;
 
@@ -31,7 +32,7 @@ class NewsDetailScreen extends ConsumerWidget {
         if (newsItem == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('News item not found')),
+            body: const Center(child: Text('Press item not found')),
           );
         }
         return _NewsDetailContent(
@@ -46,18 +47,26 @@ class NewsDetailScreen extends ConsumerWidget {
       error: (error, _) => Scaffold(
         appBar: AppBar(),
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, size: 48),
-              const SizedBox(height: 12),
-              Text('Error: $error'),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () => ref.invalidate(newsDetailProvider(newsId)),
-                child: const Text('Retry'),
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(AppTheme.spacingLG),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.error_outline,
+                    size: 48, color: AppTheme.errorColor),
+                const SizedBox(height: 12),
+                Text(
+                  ErrorUtils.friendlyMessage(error),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () => ref.invalidate(newsDetailProvider(newsId)),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -78,11 +87,22 @@ class _NewsDetailContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final dateFormat = DateFormat('MMMM d, yyyy');
 
+    final Color badgeColor = switch (newsItem.type) {
+      NewsType.video => AppTheme.videoIndicatorColor,
+      NewsType.clipping => AppTheme.secondaryDark,
+      NewsType.article => AppTheme.infoAccent,
+    };
+
+    final IconData typeIcon = switch (newsItem.type) {
+      NewsType.video => Icons.play_circle_outline,
+      NewsType.clipping => Icons.newspaper_outlined,
+      NewsType.article => Icons.article_outlined,
+    };
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('News Detail'),
+        title: const Text('Press Detail'),
         actions: [
-          // Share button
           IconButton(
             icon: const Icon(Icons.share_outlined),
             onPressed: () => _shareNews(context),
@@ -103,8 +123,10 @@ class _NewsDetailContent extends ConsumerWidget {
                 const PopupMenuItem(
                   value: 'delete',
                   child: ListTile(
-                    leading: Icon(Icons.delete_outline, color: AppTheme.errorColor),
-                    title: Text('Delete', style: TextStyle(color: AppTheme.errorColor)),
+                    leading:
+                        Icon(Icons.delete_outline, color: AppTheme.errorColor),
+                    title: Text('Delete',
+                        style: TextStyle(color: AppTheme.errorColor)),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
@@ -116,10 +138,13 @@ class _NewsDetailContent extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // YouTube video thumbnail / Clipping image
+            // YouTube thumbnail / Vimeo banner / R2 Clipping image
             if (newsItem.isVideo && newsItem.youtubeThumbnailUrl != null)
-              _buildVideoThumbnail(context)
-            else if (newsItem.clippingImageUrl != null)
+              _buildYoutubeThumbnail(context)
+            else if (newsItem.isVideo && newsItem.isVimeoUrl)
+              _buildVimeoBanner(context)
+            else if (newsItem.clippingImageUrl != null &&
+                newsItem.clippingImageUrl!.isNotEmpty)
               _buildClippingImage(context),
 
             Padding(
@@ -127,7 +152,7 @@ class _NewsDetailContent extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Type badge + source
+                  // Type badge + date
                   Row(
                     children: [
                       Container(
@@ -136,32 +161,20 @@ class _NewsDetailContent extends ConsumerWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: newsItem.isVideo
-                              ? AppTheme.videoIndicatorColor.withValues(alpha: 0.1)
-                              : AppTheme.infoAccent.withValues(alpha: 0.1),
+                          color: badgeColor.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              newsItem.isVideo
-                                  ? Icons.play_circle_outline
-                                  : Icons.article_outlined,
-                              size: 16,
-                              color: newsItem.isVideo
-                                  ? AppTheme.videoIndicatorColor
-                                  : AppTheme.infoAccent,
-                            ),
+                            Icon(typeIcon, size: 16, color: badgeColor),
                             const SizedBox(width: 4),
                             Text(
-                              newsItem.newsType.displayName,
+                              newsItem.type.displayName,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: newsItem.isVideo
-                                    ? AppTheme.videoIndicatorColor
-                                    : AppTheme.infoAccent,
+                                color: badgeColor,
                               ),
                             ),
                           ],
@@ -170,10 +183,9 @@ class _NewsDetailContent extends ConsumerWidget {
                       const Spacer(),
                       Text(
                         dateFormat.format(newsItem.publishedDate),
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: AppTheme.textHint),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppTheme.dynamicTextHint(context),
+                            ),
                       ),
                     ],
                   ),
@@ -182,9 +194,10 @@ class _NewsDetailContent extends ConsumerWidget {
                   // Title
                   Text(
                     newsItem.title,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontSize: 22,
-                        ),
+                    style:
+                        Theme.of(context).textTheme.headlineMedium?.copyWith(
+                              fontSize: 22,
+                            ),
                   ),
                   const SizedBox(height: 12),
 
@@ -192,23 +205,27 @@ class _NewsDetailContent extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 8,
+                      vertical: 10,
                     ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.scaffoldBg,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                    decoration: AppTheme.adaptiveCardDecoration(
+                      context,
+                      radius: AppTheme.radiusMedium,
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.source_outlined,
-                            size: 18, color: AppTheme.textSecondary),
+                        Icon(
+                          Icons.source_outlined,
+                          size: 18,
+                          color: AppTheme.dynamicTextSecondary(context),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            newsItem.sourceName,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                ),
+                            newsItem.source,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w500),
                           ),
                         ),
                       ],
@@ -217,18 +234,18 @@ class _NewsDetailContent extends ConsumerWidget {
                   const SizedBox(height: 16),
 
                   // Linked project
-                  if (newsItem.linkedProjectName != null) ...[
+                  if (newsItem.projectName != null) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 8,
+                        vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: AppTheme.infoAccent.withValues(alpha: 0.05),
+                        color: AppTheme.infoAccent.withValues(alpha: 0.08),
                         borderRadius:
                             BorderRadius.circular(AppTheme.radiusMedium),
                         border: Border.all(
-                          color: AppTheme.infoAccent.withValues(alpha: 0.2),
+                          color: AppTheme.infoAccent.withValues(alpha: 0.25),
                         ),
                       ),
                       child: Row(
@@ -236,11 +253,13 @@ class _NewsDetailContent extends ConsumerWidget {
                           const Icon(Icons.folder_outlined,
                               size: 18, color: AppTheme.infoAccent),
                           const SizedBox(width: 8),
-                          Text(
-                            'Project: ${newsItem.linkedProjectName}',
-                            style: const TextStyle(
-                              color: AppTheme.infoAccent,
-                              fontWeight: FontWeight.w500,
+                          Expanded(
+                            child: Text(
+                              'Project: ${newsItem.projectName}',
+                              style: const TextStyle(
+                                color: AppTheme.infoAccent,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
                         ],
@@ -249,48 +268,34 @@ class _NewsDetailContent extends ConsumerWidget {
                     const SizedBox(height: 16),
                   ],
 
-                  // Summary
-                  if (newsItem.summary != null) ...[
-                    Text(
-                      'Summary',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      newsItem.summary!,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            height: 1.6,
-                          ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-
                   // Action buttons
-                  if (newsItem.articleUrl != null)
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _openUrl(newsItem.articleUrl!),
-                        icon: const Icon(Icons.open_in_new, size: 18),
-                        label: const Text('Read Full Article'),
-                      ),
-                    ),
-
-                  if (newsItem.youtubeUrl != null) ...[
-                    if (newsItem.articleUrl != null)
-                      const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _openUrl(newsItem.youtubeUrl!),
-                        icon: const Icon(Icons.play_circle_filled, size: 18),
-                        label: const Text('Watch Video'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.videoIndicatorColor,
-                          foregroundColor: Colors.white,
+                  if (newsItem.link != null && newsItem.link!.isNotEmpty) ...[
+                    if (newsItem.isVideo)
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _openUrl(newsItem.link!),
+                          icon: const Icon(Icons.play_circle_filled, size: 18),
+                          label: Text(newsItem.isVimeoUrl
+                              ? 'Watch on Vimeo'
+                              : newsItem.isYoutubeUrl
+                                  ? 'Watch on YouTube'
+                                  : 'Watch Video'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.videoIndicatorColor,
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _openUrl(newsItem.link!),
+                          icon: const Icon(Icons.open_in_new, size: 18),
+                          label: const Text('Read Full Article'),
                         ),
                       ),
-                    ),
                   ],
                 ],
               ),
@@ -301,10 +306,10 @@ class _NewsDetailContent extends ConsumerWidget {
     );
   }
 
-  Widget _buildVideoThumbnail(BuildContext context) {
+  Widget _buildYoutubeThumbnail(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        if (newsItem.youtubeUrl != null) _openUrl(newsItem.youtubeUrl!);
+        if (newsItem.link != null) _openUrl(newsItem.link!);
       },
       child: Stack(
         children: [
@@ -323,7 +328,8 @@ class _NewsDetailContent extends ConsumerWidget {
               ),
               errorWidget: (_, __, ___) => Container(
                 color: AppTheme.shimmerBase(context),
-                child: Icon(Icons.video_library, size: 48, color: AppTheme.dynamicTextHint(context)),
+                child: Icon(Icons.video_library,
+                    size: 48, color: AppTheme.dynamicTextHint(context)),
               ),
             ),
           ),
@@ -351,11 +357,52 @@ class _NewsDetailContent extends ConsumerWidget {
     );
   }
 
+  Widget _buildVimeoBanner(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        if (newsItem.link != null) _openUrl(newsItem.link!);
+      },
+      child: Container(
+        width: double.infinity,
+        height: 180,
+        color: AppTheme.videoIndicatorColor.withValues(alpha: 0.12),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppTheme.videoIndicatorColor.withValues(alpha: 0.9),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.play_arrow,
+                  color: Colors.white,
+                  size: 36,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Tap to watch on Vimeo',
+                style: TextStyle(
+                  color: AppTheme.videoIndicatorColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildClippingImage(BuildContext context) {
     return SizedBox(
       width: double.infinity,
       child: CachedNetworkImage(
         imageUrl: newsItem.clippingImageUrl!,
+        cacheKey: newsItem.filePath,
         fit: BoxFit.contain,
         memCacheWidth: AppConstants.detailImageCachePx,
         maxWidthDiskCache: AppConstants.detailImageCachePx,
@@ -367,7 +414,8 @@ class _NewsDetailContent extends ConsumerWidget {
         errorWidget: (_, __, ___) => Container(
           height: 200,
           color: AppTheme.shimmerBase(context),
-          child: Icon(Icons.image, size: 48, color: AppTheme.dynamicTextHint(context)),
+          child: Icon(Icons.image,
+              size: 48, color: AppTheme.dynamicTextHint(context)),
         ),
       ),
     );
@@ -375,10 +423,10 @@ class _NewsDetailContent extends ConsumerWidget {
 
   Future<void> _shareNews(BuildContext context) async {
     final text = StringBuffer('${newsItem.title}\n');
-    text.write('Source: ${newsItem.sourceName}\n');
-    if (newsItem.articleUrl != null) text.write('\n${newsItem.articleUrl}');
-    if (newsItem.youtubeUrl != null) text.write('\n${newsItem.youtubeUrl}');
-
+    text.write('Source: ${newsItem.source}\n');
+    if (newsItem.link != null && newsItem.link!.isNotEmpty) {
+      text.write('\n${newsItem.link}');
+    }
     await Share.share(text.toString());
   }
 
@@ -399,9 +447,9 @@ class _NewsDetailContent extends ConsumerWidget {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('Delete News Item'),
+            title: const Text('Delete Press Item'),
             content: const Text(
-                'This will permanently delete this news item. Continue?'),
+                'This will remove this press item from the archive. Continue?'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -420,11 +468,15 @@ class _NewsDetailContent extends ConsumerWidget {
         if (confirmed == true && context.mounted) {
           try {
             await ref.read(newsServiceProvider).deleteNewsItem(newsItem.id);
+            ref.invalidate(newsListProvider);
+            ref.invalidate(recentNewsProvider);
+            ref.invalidate(newsAvailableYearsProvider);
+            ref.invalidate(newsDetailProvider(newsItem.id));
             if (context.mounted) {
               context.pop();
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('News item deleted'),
+                  content: Text('Press item deleted'),
                   backgroundColor: AppTheme.successColor,
                 ),
               );

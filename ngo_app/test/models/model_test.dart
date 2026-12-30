@@ -5,7 +5,10 @@ import 'package:ngo_app/models/enums.dart';
 import 'package:ngo_app/models/event.dart';
 import 'package:ngo_app/models/event_volunteer.dart';
 import 'package:ngo_app/models/member.dart';
+import 'package:ngo_app/models/news_item.dart';
 import 'package:ngo_app/models/project.dart';
+import 'package:ngo_app/services/dashboard_service.dart';
+import 'package:ngo_app/services/news_service.dart';
 import 'package:ngo_app/utils/export_utils.dart';
 
 void main() {
@@ -60,8 +63,10 @@ void main() {
       expect(EventStatus.fromString('unknown'), EventStatus.upcoming);
 
       expect(NewsType.fromString('article'), NewsType.article);
+      expect(NewsType.fromString('clipping'), NewsType.clipping);
       expect(NewsType.fromString('video'), NewsType.video);
       expect(NewsType.fromString('unknown'), NewsType.article);
+      expect(NewsType.clipping.displayName, 'Clipping');
     });
   });
 
@@ -309,6 +314,106 @@ void main() {
         'updated_at': now.toIso8601String(),
       });
       expect(sheet.displayTitle, 'Dec 30 Donors');
+    });
+  });
+
+  group('NewsItem & DashboardStats Tests (F05 & F06)', () {
+    final now = DateTime.now();
+
+    test('NewsItem maps PRD v2.0 public.news_item columns and video URLs', () {
+      final ytItem = NewsItem.fromJson({
+        'id': 'n1',
+        'title': 'Food Drive Coverage',
+        'source': 'YouTube',
+        'published_date': '2026-12-20',
+        'type': 'video',
+        'link': 'https://youtu.be/dQw4w9WgXcQ',
+        'file_path': null,
+        'project_id': 'p1',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+        'project': {'name': 'Wednesday Food Drive'},
+      });
+
+      expect(ytItem.source, 'YouTube');
+      expect(ytItem.type, NewsType.video);
+      expect(ytItem.projectName, 'Wednesday Food Drive');
+      expect(ytItem.isYoutubeUrl, isTrue);
+      expect(ytItem.youtubeVideoId, 'dQw4w9WgXcQ');
+      expect(
+        ytItem.youtubeThumbnailUrl,
+        'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      );
+      expect(ytItem.toJson()['type'], 'video');
+      expect(ytItem.toJson()['source'], 'YouTube');
+
+      final vimeoItem = NewsItem(
+        id: 'n2',
+        title: 'Annual Meet Video',
+        source: 'Vimeo',
+        publishedDate: DateTime(2026, 11, 10),
+        type: NewsType.video,
+        link: 'https://vimeo.com/123456789',
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(vimeoItem.isVimeoUrl, isTrue);
+      expect(vimeoItem.vimeoVideoId, '123456789');
+
+      expect(NewsItem.isValidVideoUrl('https://youtube.com/watch?v=abc123'), isTrue);
+      expect(NewsItem.isValidVideoUrl('https://vimeo.com/987654'), isTrue);
+      expect(NewsItem.isValidVideoUrl('https://example.com/not-video'), isFalse);
+    });
+
+    test('NewsListParams equality includes searchQuery, typeFilter, yearFilter', () {
+      const a = NewsListParams(
+        searchQuery: 'food',
+        typeFilter: NewsType.clipping,
+        yearFilter: 2026,
+      );
+      const b = NewsListParams(
+        searchQuery: 'food',
+        typeFilter: NewsType.clipping,
+        yearFilter: 2026,
+      );
+      const c = NewsListParams(
+        searchQuery: 'food',
+        typeFilter: NewsType.clipping,
+        yearFilter: 2025,
+      );
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+      expect(a, isNot(equals(c)));
+    });
+
+    test('DashboardStats parses admin and viewer get_dashboard_stats payloads', () {
+      final adminStats = DashboardStats.fromJson({
+        'active_member_count': 42,
+        'upcoming_event_count': 5,
+        'donor_count': 18,
+        'this_month_donation_total': 12500.5,
+        'upcoming_birthday_count': 3,
+        'upcoming_anniversary_count': 2,
+      });
+      expect(adminStats.activeMemberCount, 42);
+      expect(adminStats.upcomingEventCount, 5);
+      expect(adminStats.donorCount, 18);
+      expect(adminStats.thisMonthDonationTotal, 12500.5);
+      expect(adminStats.totalCelebrationsCount, 5);
+
+      final viewerStats = DashboardStats.fromJson({
+        'active_member_count': 42,
+        'upcoming_event_count': 5,
+        'donor_count': null,
+        'this_month_donation_total': null,
+        'upcoming_birthday_count': null,
+        'upcoming_anniversary_count': null,
+      });
+      expect(viewerStats.activeMemberCount, 42);
+      expect(viewerStats.upcomingEventCount, 5);
+      expect(viewerStats.donorCount, isNull);
+      expect(viewerStats.thisMonthDonationTotal, isNull);
+      expect(viewerStats.totalCelebrationsCount, 0);
     });
   });
 }
