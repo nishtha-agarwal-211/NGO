@@ -2,6 +2,19 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Step 7: Testing, backup check, and release verification
+- Completed:
+  - Audited `supabase/migrations/002_rls_and_auth_triggers.sql`, `003_views_and_rpcs.sql`, and `supabase/functions/r2-media/index.ts` for RLS on all 11 tables, `handle_new_user()` viewer default, `F07` `BEFORE UPDATE` field guards, `get_viewer_members()`/`get_viewer_events()` projections, `Asia/Kolkata` celebration/dashboard RPCs, and Edge Function JWT/admin checks.
+  - Audited loading, empty, and error (**Retry**) states across all data screens and light/dark theme support (`AppTheme.lightTheme` / `AppTheme.darkTheme` / `ThemeMode.system`).
+  - Added `validateImageFile` unit tests in `ngo_app/test/utils/media_utils_test.dart` and light/dark `ErrorStateWidget` / `EmptyStateWidget` widget tests in `ngo_app/test/widget_test.dart`.
+  - Documented the weekly PostgreSQL backup & tested restore procedure, `r2-media` secrets/deployment, live verification checklist, and Android/Web release commands in `docs/BACKUP_AND_RELEASE.md`.
+  - Verified `flutter analyze` (0 issues), `flutter test` (43 passed), `flutter build web --release` (`build/web`), and `flutter build apk --release` (`build/app/outputs/flutter-apk/app-release.apk`, 27.1 MB).
+- Evidence: `flutter analyze` (0 issues), `flutter test` (43/43 passed), `flutter build web --release` succeeded, and `flutter build apk --release` succeeded.
+- Still untested: Live end-to-end Supabase CRUD, RLS/`F07` trigger enforcement, `r2-media` Edge Function deployment with Cloudflare R2 secrets, Google OAuth flow, and running the `pg_dump`/`pg_restore` backup test against the live Supabase project.
+- Blocker: None.
+- Next action: Deploy `supabase/functions/r2-media` with R2 secrets, run the live checklist and backup/restore test in `docs/BACKUP_AND_RELEASE.md`, and distribute the release builds with production `--dart-define` values.
+- Related decisions: D01, D02, D03, D04, D05, D06, D07
+
 ## 2026-12-30 — Step 6: Press archive (F05) and Dashboard (F06)
 - Completed:
   - Updated `NewsType` (`article`, `clipping`, `video`) in `ngo_app/lib/models/enums.dart` and `NewsItem` in `ngo_app/lib/models/news_item.dart` to map PRD v2.0 `public.news_item` columns (`source`, `published_date`, `type`, `link`, `file_path`, `project_id`, `deleted_at`) plus YouTube & Vimeo URL validation/parsing.

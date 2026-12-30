@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ngo_app/config/constants.dart';
 import 'package:ngo_app/models/photo.dart';
 import 'package:ngo_app/utils/media_utils.dart';
 
@@ -175,6 +179,28 @@ void main() {
       expect(video.isVideo, isTrue);
       expect(video.isDriveFolder, isTrue);
       expect(video.effectiveVideoUrl, 'https://drive.google.com/drive/folders/abc123');
+    });
+  });
+
+  group('validateImageFile', () {
+    test('accepts non-empty file within raw size cap and rejects empty or oversized files', () async {
+      final validFile = XFile.fromData(Uint8List.fromList([1, 2, 3, 4]), name: 'photo.jpg');
+      await MediaUtils.validateImageFile(validFile);
+
+      final emptyFile = XFile.fromData(Uint8List(0), name: 'empty.jpg');
+      await expectLater(
+        () => MediaUtils.validateImageFile(emptyFile),
+        throwsA(isA<MediaValidationException>()),
+      );
+
+      final oversized = XFile.fromData(
+        Uint8List(AppConstants.imageRawMaxBytes + 1),
+        name: 'huge.jpg',
+      );
+      await expectLater(
+        () => MediaUtils.validateImageFile(oversized),
+        throwsA(isA<MediaValidationException>()),
+      );
     });
   });
 }
