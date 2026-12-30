@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ngo_app/models/photo.dart';
 import 'package:ngo_app/utils/media_utils.dart';
 
 void main() {
@@ -101,6 +102,79 @@ void main() {
         MediaUtils.externalVideoThumbnailUrl('https://vimeo.com/123456789'),
         isNull,
       );
+    });
+  });
+
+  group('normalizeGoogleDriveLink', () {
+    test('accepts Google Drive file, folder, and open/uc links', () {
+      expect(
+        MediaUtils.normalizeGoogleDriveLink(
+          'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing',
+        ),
+        'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing',
+      );
+      expect(
+        MediaUtils.normalizeGoogleDriveLink(
+          'drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz',
+        ),
+        'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz',
+      );
+      expect(
+        MediaUtils.normalizeGoogleDriveLink(
+          'http://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz',
+        ),
+        'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz',
+      );
+    });
+
+    test('rejects empty or non-Google-Drive links', () {
+      expect(MediaUtils.normalizeGoogleDriveLink(''), isNull);
+      expect(MediaUtils.normalizeGoogleDriveLink('   '), isNull);
+      expect(
+        MediaUtils.normalizeGoogleDriveLink('https://youtube.com/watch?v=dQw4w9WgXcQ'),
+        isNull,
+      );
+      expect(
+        MediaUtils.normalizeGoogleDriveLink('https://example.com/file/d/123'),
+        isNull,
+      );
+      expect(
+        MediaUtils.isGoogleDriveUrl('https://drive.google.com/drive/u/0/folders/abc123_XYZ'),
+        isTrue,
+      );
+    });
+  });
+
+  group('Photo (public.media) model', () {
+    test('maps R2 photo and Google Drive folder video rows', () {
+      final photo = Photo.fromJson({
+        'id': 'm1',
+        'event_id': 'e1',
+        'media_type': 'photo',
+        'file_path': 'projects/p1/events/e1/photos/ph1.jpg',
+        'thumbnail_path': 'projects/p1/events/e1/thumbnails/ph1.jpg',
+        'title': 'Distribution',
+        'size_bytes': 245000,
+        'created_at': '2026-12-30T10:00:00Z',
+      });
+
+      expect(photo.isPhoto, isTrue);
+      expect(photo.isVideo, isFalse);
+      expect(photo.filePath, 'projects/p1/events/e1/photos/ph1.jpg');
+      expect(photo.sizeBytes, 245000);
+
+      final video = Photo.fromJson({
+        'id': 'm2',
+        'event_id': 'e1',
+        'media_type': 'video',
+        'external_url': 'https://drive.google.com/drive/folders/abc123',
+        'title': 'Drive Folder',
+        'created_at': '2026-12-30T10:00:00Z',
+      });
+
+      expect(video.isVideo, isTrue);
+      expect(video.isDriveFolder, isTrue);
+      expect(video.effectiveVideoUrl, 'https://drive.google.com/drive/folders/abc123');
     });
   });
 }

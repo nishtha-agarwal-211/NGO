@@ -2,6 +2,20 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Step 5: Media upload to R2 & video links (F04)
+- Completed:
+  - Added `supabase/functions/r2-media/index.ts` (and `README.md`) to issue short-lived AWS SigV4 presigned `GET` URLs (`read_urls` for signed-in users), presigned `PUT` URLs (`upload_url` for admins), and R2 object deletions (`delete` for admins) without embedding R2 secrets in the Flutter app.
+  - Updated `ngo_app/lib/config/constants.dart` (`imageMaxWidth`/`imageMaxHeight = 1600`, `imageRawMaxBytes`), `ngo_app/pubspec.yaml` (promoted `http: ^1.6.0`, removed unused `video_player`), and removed unused `ngo_app/lib/widgets/media_video_player.dart`.
+  - Updated `Photo` (`ngo_app/lib/models/photo.dart`) to map PRD v2.0 `public.media` columns (`media_type`, `file_path`, `external_url`, `title`, `thumbnail_path`, `size_bytes`, `deleted_at`) plus transient presigned `url`/`thumbnailUrl`.
+  - Updated `MediaUtils` (`ngo_app/lib/utils/media_utils.dart`) with raw image size validation (`validateImageFile`) and Google Drive file/folder link validation/normalization (`normalizeGoogleDriveLink`, `isGoogleDriveUrl`).
+  - Updated `PhotoService` (`ngo_app/lib/services/photo_service.dart`) to resolve temporary R2 read URLs via `r2-media`, upload compressed photos + thumbnails directly to R2 with DB-failure cleanup, attach Google Drive video/folder links, update titles, and batch soft-delete + clean up R2 objects.
+  - Updated `PhotoGalleryScreen` (`ngo_app/lib/screens/photos/photo_gallery_screen.dart`) for `F04` R2 photo grids/viewers (with stable R2 `cacheKey`), Google Drive video/folder link dialog (with optional title), admin-only selection/batch delete/title edit, and Retry actions on upload/save/delete failures.
+- Evidence: `flutter analyze` passed with 0 issues and `flutter test` passed all 37 tests (including 3 new unit tests in `ngo_app/test/utils/media_utils_test.dart`).
+- Still untested: Live `r2-media` Edge Function deployment and end-to-end R2 upload/read/delete against Cloudflare R2 secrets (to be verified when deploying Edge Functions / in Step 7).
+- Blocker: None.
+- Next action: Proceed to Step 6 of `docs/ROADMAP.md` (Press archive `F05` and Dashboard `F06`).
+- Related decisions: D03, D05, D07
+
 ## 2026-12-30 — Step 4: Projects and events (F03)
 - Completed:
   - Updated `Project`, `Event`, `EventVolunteer`, `EventExpense`, and added `EventSheet` models (`ngo_app/lib/models/project.dart`, `event.dart`, `event_volunteer.dart`) to match PRD v2.0 `public.project`, `public.event`, `public.event_volunteer`, `public.expense`, and `public.event_sheet` columns, plus `Event.fromViewerJson` for `get_viewer_events()` and India Standard Time (`Asia/Kolkata`) date status helpers.

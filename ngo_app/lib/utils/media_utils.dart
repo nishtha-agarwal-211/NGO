@@ -1,8 +1,5 @@
-import 'dart:io' as io;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:video_player/video_player.dart';
 
 import '../config/constants.dart';
 
@@ -156,51 +153,64 @@ class MediaUtils {
     }
   }
 
-  // ─── Video Validation ─────────────────────────────────────────────
+  // ─── Photo Validation ─────────────────────────────────────────────
 
-  /// Enforce the client-side video limits before anything is uploaded.
-  ///
-  /// File size is checked first because it is instant; duration needs the
-  /// platform decoder, so it is probed with a short-lived player that is always
-  /// disposed. If the duration cannot be determined (unsupported codec) the
-  /// size limit still applies, and the caller proceeds.
-  static Future<Duration?> validateVideo(XFile file) async {
+  /// Validates that an image file is non-empty and within the raw size cap.
+  static Future<void> validateImageFile(XFile file) async {
     final bytes = await file.length();
-    if (bytes > AppConstants.videoMaxBytes) {
-      throw MediaValidationException(
-        'Video is ${formatBytes(bytes)}. Please pick a video under '
-        '${AppConstants.videoMaxSizeMB} MB.',
+    if (bytes <= 0) {
+      throw const MediaValidationException(
+        'Selected photo file is empty. Please choose another image.',
       );
     }
-
-    final duration = await probeVideoDuration(file);
-    if (duration != null &&
-        duration.inSeconds > AppConstants.videoMaxDurationSeconds) {
+    if (bytes > AppConstants.imageRawMaxBytes) {
       throw MediaValidationException(
-        'Video is ${_formatDuration(duration)}. Please pick a clip under '
-        '${AppConstants.videoMaxDurationSeconds} seconds.',
+        'Photo is ${formatBytes(bytes)}. Please select an image under '
+        '${formatBytes(AppConstants.imageRawMaxBytes)}.',
       );
     }
-
-    return duration;
   }
 
-  /// Read a video's duration without keeping the player alive.
-  static Future<Duration?> probeVideoDuration(XFile file) async {
-    VideoPlayerController? controller;
-    try {
-      controller = kIsWeb
-          ? VideoPlayerController.networkUrl(Uri.parse(file.path))
-          : VideoPlayerController.file(io.File(file.path));
-      await controller.initialize().timeout(const Duration(seconds: 10));
-      final duration = controller.value.duration;
-      return duration.inMilliseconds > 0 ? duration : null;
-    } catch (e) {
-      debugPrint('[MediaUtils] Could not read video duration: $e');
-      return null;
-    } finally {
-      await controller?.dispose();
+  // ─── Google Drive Video Links (F04) ───────────────────────────────
+
+  static final RegExp _googleDriveFileOrFolderRegex = RegExp(
+    r'^https?:\/\/(?:drive|docs)\.google\.com\/'
+    r'(?:file\/d\/[A-Za-z0-9_-]+'
+    r'|drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+'
+    r'|open\?(?:.*&)?id=[A-Za-z0-9_-]+'
+    r'|uc\?(?:.*&)?id=[A-Za-z0-9_-]+)',
+    caseSensitive: false,
+  );
+
+  /// Normalize and validate a Google Drive file or folder link for event videos.
+  ///
+  /// Returns a canonical `https://` URL, or `null` if the input is not a
+  /// supported Google Drive file or folder link.
+  static String? normalizeGoogleDriveLink(String input) {
+    var value = input.trim();
+    if (value.isEmpty) return null;
+    if (!value.contains('://')) {
+      value = 'https://$value';
     }
+
+    final uri = Uri.tryParse(value);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+
+    final httpsValue = uri.scheme == 'http'
+        ? uri.replace(scheme: 'https').toString()
+        : uri.toString();
+
+    if (_googleDriveFileOrFolderRegex.hasMatch(httpsValue)) {
+      return httpsValue;
+    }
+    return null;
+  }
+
+  /// Whether [url] is a valid Google Drive file or folder URL.
+  static bool isGoogleDriveUrl(String url) {
+    return normalizeGoogleDriveLink(url) != null;
   }
 
   // ─── External Video Links ─────────────────────────────────────────
@@ -277,11 +287,5 @@ class MediaUtils {
     if (kb < 1024) return '${kb.round()} KB';
     final mb = kb / 1024;
     return '${mb.toStringAsFixed(mb >= 10 ? 0 : 1)} MB';
-  }
-
-  static String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds % 60;
-    return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
 }

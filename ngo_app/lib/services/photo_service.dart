@@ -1,142 +1,129 @@
-import 'dart:io' as io;
-
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-import '../models/photo.dart';
 import '../config/constants.dart';
 import '../config/supabase_config.dart';
+import '../models/photo.dart';
 import '../utils/media_utils.dart';
 import 'auth_service.dart';
 
-/// Service for photo upload, compression, thumbnail generation,
-/// and gallery management via Supabase Storage + Database.
+/// Service for event media management (PRD v2.0 F04):
+/// - Client-side photo compression (~1600 px) and thumbnail generation
+/// - Private Cloudflare R2 upload/read/delete via the `r2-media` Edge Function
+/// - Manual Google Drive video/folder link attachment
+/// - Soft-delete & batch delete in `public.media`
 class PhotoService {
+  static const String _r2FunctionName = 'r2-media';
+
   final SupabaseClient _client;
+  final http.Client _httpClient;
   final _uuid = const Uuid();
 
-  PhotoService(this._client);
+  PhotoService(this._client, {http.Client? httpClient})
+      : _httpClient = httpClient ?? http.Client();
 
-  // ─── Photo CRUD ─────────────────────────────────────────────
+  // ─── Media Queries ──────────────────────────────────────────
 
-  /// Fetch all photos for an event, ordered by creation date.
+  /// Fetch all non-deleted media for an event, resolving temporary R2 read URLs
+  /// for photos via the `r2-media` Edge Function.
   Future<List<Photo>> getEventPhotos(String eventId) async {
     final response = await _client
-        .from(AppConstants.photosTable)
+        .from(AppConstants.mediaTable)
         .select()
         .eq('event_id', eventId)
+        .isFilter('deleted_at', null)
         .order('created_at', ascending: false);
 
-    return (response as List).map((json) => Photo.fromJson(json)).toList();
+    final items = (response as List)
+        .map((json) => Photo.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    if (items.isEmpty) return items;
+
+    final r2Paths = <String>{};
+    for (final item in items) {
+      if (item.isPhoto) {
+        if (item.filePath != null && item.filePath!.isNotEmpty) {
+          r2Paths.add(item.filePath!);
+        }
+        if (item.thumbnailPath != null && item.thumbnailPath!.isNotEmpty) {
+          r2Paths.add(item.thumbnailPath!);
+        }
+      }
+    }
+
+    if (r2Paths.isEmpty) return items;
+
+    final resolvedUrls = await _fetchPresignedReadUrls(r2Paths.toList());
+    return items.map((item) {
+      if (!item.isPhoto) return item;
+      return item.copyWith(
+        url: item.filePath != null ? resolvedUrls[item.filePath!] : null,
+        thumbnailUrl:
+            item.thumbnailPath != null ? resolvedUrls[item.thumbnailPath!] : null,
+      );
+    }).toList();
   }
 
-  /// Fetch featured photos for an event.
-  Future<List<Photo>> getFeaturedPhotos(String eventId) async {
-    final response = await _client
-        .from(AppConstants.photosTable)
-        .select()
-        .eq('event_id', eventId)
-        .eq('is_featured', true)
-        .order('created_at', ascending: false);
-
-    return (response as List).map((json) => Photo.fromJson(json)).toList();
-  }
-
-  /// Get photo count for an event.
+  /// Get non-deleted media count for an event.
   Future<int> getEventPhotoCount(String eventId) async {
     final response = await _client
-        .from(AppConstants.photosTable)
+        .from(AppConstants.mediaTable)
         .select('id')
-        .eq('event_id', eventId);
+        .eq('event_id', eventId)
+        .isFilter('deleted_at', null);
 
     return (response as List).length;
   }
 
-  /// Delete a photo or video (removes from storage and database).
-  ///
-  /// For videos, we try [eventVideosBucket] first and then fall back to
-  /// [eventPhotosBucket] because [uploadVideo] may have stored the file
-  /// in either bucket depending on server configuration.
+  /// Update optional title/label on a photo or video link.
+  Future<void> updateTitle(String mediaId, String? title) async {
+    final trimmed = title?.trim();
+    await _client
+        .from(AppConstants.mediaTable)
+        .update({'title': (trimmed == null || trimmed.isEmpty) ? null : trimmed})
+        .eq('id', mediaId);
+  }
+
+  /// Soft-delete a single media item in `public.media` and remove any R2 objects.
   Future<void> deletePhoto(Photo photo) async {
-    // Externally hosted videos (YouTube/Vimeo) have no storage object.
-    if (photo.storagePath.isEmpty || photo.isExternalVideo) {
-      await _client.from(AppConstants.photosTable).delete().eq('id', photo.id);
-      return;
-    }
+    await deleteMultiplePhotos([photo]);
+  }
 
-    // Use the stored bucket_name when available; fall back to guessing for
-    // legacy rows that predate the bucket_name column.
-    final knownBucket = photo.bucketName;
+  /// Batch soft-delete multiple media items in `public.media` and clean up R2.
+  Future<void> deleteMultiplePhotos(List<Photo> photos) async {
+    if (photos.isEmpty) return;
 
-    if (knownBucket != null && knownBucket.isNotEmpty) {
-      // Deterministic path — we know exactly where the file lives.
-      try {
-        await _client.storage.from(knownBucket).remove([photo.storagePath]);
-        if (photo.thumbnailPath != null) {
-          await _client.storage.from(knownBucket).remove([photo.thumbnailPath!]);
+    final ids = photos.map((p) => p.id).toList();
+    await _client
+        .from(AppConstants.mediaTable)
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+        .inFilter('id', ids);
+
+    final r2Paths = <String>[];
+    for (final photo in photos) {
+      if (photo.isPhoto) {
+        if (photo.filePath != null && photo.filePath!.isNotEmpty) {
+          r2Paths.add(photo.filePath!);
         }
-      } catch (_) {
-        // Storage deletion may fail if file doesn't exist — continue
-      }
-    } else {
-      // Legacy fallback: guess based on media type, with a retry on the
-      // alternative bucket for videos.
-      try {
-        final primaryBucket = photo.isVideo
-            ? SupabaseConfig.eventVideosBucket
-            : SupabaseConfig.eventPhotosBucket;
-
-        await _client.storage.from(primaryBucket).remove([photo.storagePath]);
-        if (photo.thumbnailPath != null) {
-          await _client.storage.from(primaryBucket).remove([photo.thumbnailPath!]);
-        }
-      } catch (_) {
-        if (photo.isVideo) {
-          try {
-            await _client.storage
-                .from(SupabaseConfig.eventPhotosBucket)
-                .remove([photo.storagePath]);
-            if (photo.thumbnailPath != null) {
-              await _client.storage
-                  .from(SupabaseConfig.eventPhotosBucket)
-                  .remove([photo.thumbnailPath!]);
-            }
-          } catch (_) {
-            // Storage deletion may fail if file doesn't exist — continue
-          }
+        if (photo.thumbnailPath != null && photo.thumbnailPath!.isNotEmpty) {
+          r2Paths.add(photo.thumbnailPath!);
         }
       }
     }
 
-    // Remove from database
-    await _client.from(AppConstants.photosTable).delete().eq('id', photo.id);
+    if (r2Paths.isNotEmpty) {
+      await _deleteR2Objects(r2Paths);
+    }
   }
 
-  /// Toggle featured status of a photo.
-  Future<void> toggleFeatured(String photoId, bool isFeatured) async {
-    await _client
-        .from(AppConstants.photosTable)
-        .update({'is_featured': isFeatured})
-        .eq('id', photoId);
-  }
-
-  /// Update photo caption.
-  Future<void> updateCaption(String photoId, String? caption) async {
-    await _client
-        .from(AppConstants.photosTable)
-        .update({'caption': caption})
-        .eq('id', photoId);
-  }
-
-  // ─── Photo / Video Upload ─────────────────────────────────────────────
+  // ─── Image Picking ──────────────────────────────────────────
 
   /// Pick an image from camera or gallery.
-  ///
-  /// The picker only downsizes, it does not do the final encoding: the image
-  /// is compressed once in [uploadPhoto] so quality loss is not doubled.
   Future<XFile?> pickImage({required ImageSource source}) async {
     final picker = ImagePicker();
     return await picker.pickImage(
@@ -147,276 +134,81 @@ class PhotoService {
     );
   }
 
-  /// Pick a video from camera or gallery.
-  ///
-  /// Camera recordings are capped while recording; gallery picks are fully
-  /// validated (size + duration) by [uploadVideo].
-  Future<XFile?> pickVideo({required ImageSource source}) async {
-    final picker = ImagePicker();
-    return await picker.pickVideo(
-      source: source,
-      maxDuration: Duration(seconds: AppConstants.videoMaxDurationSeconds),
-    );
-  }
-
-  /// Pick multiple images from gallery.
-  ///
-  /// Intentionally omits `maxWidth` / `maxHeight` / `imageQuality` so the
-  /// native picker does not decode and re-encode dozens of full-resolution
-  /// bitmaps in memory before returning. Each image is downscaled and
-  /// compressed one-by-one in [uploadPhoto] via [MediaUtils.compressImage].
+  /// Pick multiple images from gallery without pre-decoding in memory.
   Future<List<XFile>> pickMultipleImages() async {
     final picker = ImagePicker();
     return await picker.pickMultiImage();
   }
 
-  /// Upload a photo: compress, generate thumbnail, upload to storage, insert DB row.
-  /// Returns the created Photo record.
+  // ─── R2 Photo Upload ────────────────────────────────────────
+
+  /// Validate, compress (~1600 px), generate thumbnail, upload to private
+  /// Cloudflare R2 via presigned URL, and insert into `public.media`.
+  ///
+  /// Cleans up uploaded R2 objects if the database insert fails so no
+  /// broken/orphaned records remain.
   Future<Photo> uploadPhoto({
     required String eventId,
     required String projectId,
     required XFile file,
-    String? caption,
+    String? title,
   }) async {
-    final photoId = _uuid.v4();
-    final storagePath = SupabaseConfig.eventPhotoPath(projectId, eventId, photoId);
-    final thumbnailStoragePath = SupabaseConfig.eventThumbnailPath(projectId, eventId, photoId);
+    await MediaUtils.validateImageFile(file);
 
-    // Compress + downscale on device, then generate the list thumbnail from
-    // the same source. Both calls are bounded by AppConstants image limits.
     final compressedBytes = await MediaUtils.compressImage(file);
     final thumbnailBytes = await MediaUtils.generateThumbnail(file);
 
-    // Upload original
-    await _client.storage
-        .from(SupabaseConfig.eventPhotosBucket)
-        .uploadBinary(
-          storagePath,
-          compressedBytes,
-          fileOptions: const FileOptions(
-            contentType: 'image/jpeg',
-            upsert: true,
-          ),
-        );
+    final photoId = _uuid.v4();
+    final filePath = SupabaseConfig.eventPhotoPath(projectId, eventId, photoId);
+    final thumbnailPath =
+        SupabaseConfig.eventThumbnailPath(projectId, eventId, photoId);
 
-    final url = _client.storage
-        .from(SupabaseConfig.eventPhotosBucket)
-        .getPublicUrl(storagePath);
+    final uploadUrl = await _requestPresignedUploadUrl(filePath);
+    await _uploadBytesToR2(uploadUrl, compressedBytes);
 
-    // Upload thumbnail if available
-    String? thumbnailUrl;
+    String? uploadedThumbnailPath;
     if (thumbnailBytes != null) {
       try {
-        await _client.storage
-            .from(SupabaseConfig.eventPhotosBucket)
-            .uploadBinary(
-              thumbnailStoragePath,
-              thumbnailBytes,
-              fileOptions: const FileOptions(
-                contentType: 'image/jpeg',
-                upsert: true,
-              ),
-            );
-
-        thumbnailUrl = _client.storage
-            .from(SupabaseConfig.eventPhotosBucket)
-            .getPublicUrl(thumbnailStoragePath);
+        final thumbUploadUrl = await _requestPresignedUploadUrl(thumbnailPath);
+        await _uploadBytesToR2(thumbUploadUrl, thumbnailBytes);
+        uploadedThumbnailPath = thumbnailPath;
       } catch (e) {
-        debugPrint('[PhotoService] Failed to generate/upload thumbnail: $e');
+        debugPrint('[PhotoService] Failed to upload thumbnail: $e');
       }
     }
 
-    // Insert database record
     final userId = _client.auth.currentUser?.id;
-    final response = await _insertPhotoRecord({
-      'event_id': eventId,
-      'storage_path': storagePath,
-      'thumbnail_path': thumbnailStoragePath,
-      'url': url,
-      'thumbnail_url': thumbnailUrl,
-      'caption': caption,
-      'is_featured': false,
-      'uploaded_by': userId,
-      'media_type': 'photo',
-      'content_type': 'image/jpeg',
-      'bucket_name': SupabaseConfig.eventPhotosBucket,
-    });
-
-    return Photo.fromJson(response);
-  }
-
-  /// Upload a video: validate limits, upload binary, insert DB row.
-  ///
-  /// Throws [MediaValidationException] with a user-facing message when the
-  /// clip is over the duration or size limit, so callers can surface it
-  /// before any bytes are sent to Supabase.
-  Future<Photo> uploadVideo({
-    required String eventId,
-    required String projectId,
-    required XFile videoFile,
-    String? caption,
-  }) async {
-    final duration = await MediaUtils.validateVideo(videoFile);
-
-    final videoId = _uuid.v4();
-    final extension = _videoExtension(videoFile);
-    final contentType = _videoContentType(extension);
-    final storagePath = SupabaseConfig.eventVideoPath(
-      projectId,
-      eventId,
-      videoId,
-      extension,
-    );
-
-    // Determine bucket (try eventVideosBucket first, fallback to eventPhotosBucket if needed)
-    String bucketName = SupabaseConfig.eventVideosBucket;
+    final trimmedTitle = title?.trim();
 
     try {
-      await _uploadVideoFile(bucketName, storagePath, videoFile, contentType);
-    } catch (_) {
-      // Fallback to eventPhotosBucket if eventVideosBucket is not configured on server
-      bucketName = SupabaseConfig.eventPhotosBucket;
-      await _uploadVideoFile(bucketName, storagePath, videoFile, contentType);
-    }
-
-    final url = _client.storage.from(bucketName).getPublicUrl(storagePath);
-    final userId = _client.auth.currentUser?.id;
-
-    final response = await _insertPhotoRecord({
-      'event_id': eventId,
-      'storage_path': storagePath,
-      'url': url,
-      'caption': caption,
-      'is_featured': false,
-      'uploaded_by': userId,
-      'media_type': 'video',
-      'content_type': contentType,
-      'video_duration_seconds': duration?.inSeconds,
-      'bucket_name': bucketName,
-    });
-
-    return Photo.fromJson(response);
-  }
-
-  /// Inserts a row into [AppConstants.photosTable], falling back without
-  /// `bucket_name` if the remote schema hasn't applied migration 005 yet.
-  Future<Map<String, dynamic>> _insertPhotoRecord(
-    Map<String, dynamic> row,
-  ) async {
-    try {
-      return await _client
-          .from(AppConstants.photosTable)
-          .insert(row)
+      final response = await _client
+          .from(AppConstants.mediaTable)
+          .insert({
+            'event_id': eventId,
+            'media_type': 'photo',
+            'file_path': filePath,
+            'thumbnail_path': uploadedThumbnailPath,
+            'title': (trimmedTitle == null || trimmedTitle.isEmpty)
+                ? null
+                : trimmedTitle,
+            'size_bytes': compressedBytes.length,
+            'created_by': userId,
+          })
           .select()
           .single();
-    } on PostgrestException catch (e) {
-      if (e.code == 'PGRST204' &&
-          row.containsKey('bucket_name') &&
-          e.message.contains('bucket_name')) {
-        final fallbackRow = Map<String, dynamic>.from(row)
-          ..remove('bucket_name');
-        return await _client
-            .from(AppConstants.photosTable)
-            .insert(fallbackRow)
-            .select()
-            .single();
-      }
+
+      return Photo.fromJson(response);
+    } catch (e) {
+      // Best-effort cleanup so failed DB insert does not leave orphaned R2 files.
+      await _deleteR2Objects([
+        filePath,
+        if (uploadedThumbnailPath != null) uploadedThumbnailPath,
+      ]);
       rethrow;
     }
   }
 
-  /// Stream a video file to storage where possible.
-  ///
-  /// On mobile the bytes are read from disk by the storage client, so a 25 MB
-  /// clip never sits in RAM; web has no file system access, so it falls back
-  /// to uploading the in-memory bytes.
-  Future<void> _uploadVideoFile(
-    String bucketName,
-    String storagePath,
-    XFile videoFile,
-    String contentType,
-  ) async {
-    final options = FileOptions(contentType: contentType, upsert: true);
-
-    if (!kIsWeb) {
-      await _client.storage
-          .from(bucketName)
-          .upload(storagePath, io.File(videoFile.path), fileOptions: options);
-      return;
-    }
-
-    await _client.storage.from(bucketName).uploadBinary(
-          storagePath,
-          await videoFile.readAsBytes(),
-          fileOptions: options,
-        );
-  }
-
-  /// Lower-case container extension, defaulting to mp4 for extension-less
-  /// picks (camera returns a cache path on some Android devices).
-  static String _videoExtension(XFile file) {
-    final name = file.name.isNotEmpty ? file.name : file.path;
-    final dot = name.lastIndexOf('.');
-    if (dot == -1 || dot == name.length - 1) return 'mp4';
-    final extension = name.substring(dot + 1).toLowerCase();
-    return const {'mp4', 'm4v', 'mov', 'webm'}.contains(extension)
-        ? extension
-        : 'mp4';
-  }
-
-  static String _videoContentType(String extension) {
-    switch (extension) {
-      case 'mov':
-        return 'video/quicktime';
-      case 'webm':
-        return 'video/webm';
-      case 'm4v':
-        return 'video/x-m4v';
-      default:
-        return 'video/mp4';
-    }
-  }
-
-  /// Attach an external YouTube/Vimeo link instead of uploading a file.
-  ///
-  /// This costs zero storage and bandwidth, and the player opens the link in
-  /// the native app/browser. The link is stored in `url` with
-  /// `content_type = 'video/embed'` so it can be deleted without touching
-  /// storage (see [deletePhoto]).
-  Future<Photo> addExternalVideoLink({
-    required String eventId,
-    required String link,
-    String? caption,
-  }) async {
-    final normalized = MediaUtils.normalizeVideoLink(link);
-    if (normalized == null) {
-      throw const MediaValidationException(
-        'Enter a valid YouTube or Vimeo video link.',
-      );
-    }
-
-    final userId = _client.auth.currentUser?.id;
-    final response = await _client
-        .from(AppConstants.photosTable)
-        .insert({
-          'event_id': eventId,
-          'storage_path': '',
-          'thumbnail_url': MediaUtils.externalVideoThumbnailUrl(normalized),
-          'url': normalized,
-          'caption': caption,
-          'is_featured': false,
-          'uploaded_by': userId,
-          'media_type': 'video',
-          'content_type': 'video/embed',
-        })
-        .select()
-        .single();
-
-    return Photo.fromJson(response);
-  }
-
   /// Upload multiple photos sequentially with per-item retries.
-  /// Returns a stream of progress updates.
   Stream<PhotoUploadProgress> uploadMultiplePhotos({
     required String eventId,
     required String projectId,
@@ -424,6 +216,7 @@ class PhotoService {
   }) async* {
     int uploadedCount = 0;
     int failedCount = 0;
+    final failedFiles = <XFile>[];
 
     for (var i = 0; i < files.length; i++) {
       yield PhotoUploadProgress(
@@ -431,11 +224,11 @@ class PhotoService {
         total: files.length,
         uploadedCount: uploadedCount,
         failedCount: failedCount,
+        failedFiles: List.unmodifiable(failedFiles),
         status: UploadStatus.uploading,
       );
 
       try {
-        // Automatic retry loop for network dropouts in field environments
         int attempts = 0;
         bool success = false;
         while (attempts < 3 && !success) {
@@ -447,8 +240,12 @@ class PhotoService {
               file: files[i],
             );
             success = true;
+          } on MediaValidationException {
+            rethrow;
           } catch (e) {
-            debugPrint('[PhotoService] Upload attempt $attempts failed for photo ${i + 1}: $e');
+            debugPrint(
+              '[PhotoService] Upload attempt $attempts failed for photo ${i + 1}: $e',
+            );
             if (attempts >= 3) rethrow;
             await Future.delayed(Duration(milliseconds: 500 * attempts));
           }
@@ -460,16 +257,21 @@ class PhotoService {
           total: files.length,
           uploadedCount: uploadedCount,
           failedCount: failedCount,
+          failedFiles: List.unmodifiable(failedFiles),
           status: UploadStatus.uploading,
         );
       } catch (e) {
         failedCount++;
-        debugPrint('[PhotoService] Giving up on photo ${i + 1}/${files.length}: $e');
+        failedFiles.add(files[i]);
+        debugPrint(
+          '[PhotoService] Giving up on photo ${i + 1}/${files.length}: $e',
+        );
         yield PhotoUploadProgress(
           current: i + 1,
           total: files.length,
           uploadedCount: uploadedCount,
           failedCount: failedCount,
+          failedFiles: List.unmodifiable(failedFiles),
           status: UploadStatus.error,
           errorMessage: 'Failed to upload photo ${i + 1}: $e',
         );
@@ -481,8 +283,110 @@ class PhotoService {
       total: files.length,
       uploadedCount: uploadedCount,
       failedCount: failedCount,
+      failedFiles: List.unmodifiable(failedFiles),
       status: UploadStatus.completed,
     );
+  }
+
+  // ─── Google Drive Video Links (F04) ─────────────────────────
+
+  /// Attach a Google Drive video or folder link to an event with an optional
+  /// title/label.
+  Future<Photo> addGoogleDriveVideoLink({
+    required String eventId,
+    required String link,
+    String? title,
+  }) async {
+    final normalized = MediaUtils.normalizeGoogleDriveLink(link);
+    if (normalized == null) {
+      throw const MediaValidationException(
+        'Enter a valid Google Drive file or folder link.',
+      );
+    }
+
+    final userId = _client.auth.currentUser?.id;
+    final trimmedTitle = title?.trim();
+    final response = await _client
+        .from(AppConstants.mediaTable)
+        .insert({
+          'event_id': eventId,
+          'media_type': 'video',
+          'external_url': normalized,
+          'title': (trimmedTitle == null || trimmedTitle.isEmpty)
+              ? null
+              : trimmedTitle,
+          'created_by': userId,
+        })
+        .select()
+        .single();
+
+    return Photo.fromJson(response);
+  }
+
+  // ─── R2 Edge Function Helpers ───────────────────────────────
+
+  Future<Map<String, String>> _fetchPresignedReadUrls(List<String> paths) async {
+    final urls = <String, String>{};
+    for (var i = 0; i < paths.length; i += 100) {
+      final chunk = paths.sublist(i, (i + 100).clamp(0, paths.length));
+      final res = await _client.functions.invoke(
+        _r2FunctionName,
+        body: {'action': 'read_urls', 'paths': chunk},
+      );
+      final data = res.data;
+      if (data is Map && data['urls'] is Map) {
+        final rawMap = data['urls'] as Map;
+        for (final entry in rawMap.entries) {
+          if (entry.key is String && entry.value is String) {
+            urls[entry.key as String] = entry.value as String;
+          }
+        }
+      }
+    }
+    return urls;
+  }
+
+  Future<String> _requestPresignedUploadUrl(String path) async {
+    final res = await _client.functions.invoke(
+      _r2FunctionName,
+      body: {
+        'action': 'upload_url',
+        'path': path,
+        'contentType': 'image/jpeg',
+      },
+    );
+    final data = res.data;
+    if (data is Map && data['uploadUrl'] is String) {
+      return data['uploadUrl'] as String;
+    }
+    throw Exception('Failed to obtain upload URL from server.');
+  }
+
+  Future<void> _uploadBytesToR2(String uploadUrl, Uint8List bytes) async {
+    final response = await _httpClient.put(
+      Uri.parse(uploadUrl),
+      headers: {'Content-Type': 'image/jpeg'},
+      body: bytes,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        'Cloudflare R2 upload failed (HTTP ${response.statusCode}).',
+      );
+    }
+  }
+
+  Future<void> _deleteR2Objects(List<String> paths) async {
+    for (var i = 0; i < paths.length; i += 100) {
+      final chunk = paths.sublist(i, (i + 100).clamp(0, paths.length));
+      try {
+        await _client.functions.invoke(
+          _r2FunctionName,
+          body: {'action': 'delete', 'paths': chunk},
+        );
+      } catch (e) {
+        debugPrint('[PhotoService] R2 cleanup failed: $e');
+      }
+    }
   }
 }
 
@@ -495,6 +399,7 @@ class PhotoUploadProgress {
   final int total;
   final int uploadedCount;
   final int failedCount;
+  final List<XFile> failedFiles;
   final UploadStatus status;
   final String? errorMessage;
 
@@ -503,6 +408,7 @@ class PhotoUploadProgress {
     required this.total,
     this.uploadedCount = 0,
     this.failedCount = 0,
+    this.failedFiles = const [],
     required this.status,
     this.errorMessage,
   });

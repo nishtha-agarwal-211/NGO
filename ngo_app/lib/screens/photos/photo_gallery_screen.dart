@@ -1,27 +1,28 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shimmer/shimmer.dart';
-
-
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/photo.dart';
-import '../../services/photo_service.dart';
-import '../../services/event_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/event_service.dart';
+import '../../services/photo_service.dart';
 import '../../utils/error_utils.dart';
 import '../../utils/media_utils.dart';
-import '../../widgets/media_video_player.dart';
 import '../../widgets/shimmer_widgets.dart';
 
-/// Full-screen photo/video gallery for an event.
-/// Supports upload from camera/gallery for photos and videos,
-/// grid/full-screen view, caption editing, featured toggle, and deletion.
+/// Full-screen event media gallery (PRD v2.0 F04).
+///
+/// - Admins can capture/upload compressed photos to private Cloudflare R2,
+///   attach Google Drive video/folder links with optional titles, edit titles,
+///   and batch-delete items.
+/// - Signed-in viewers can browse photos (via temporary R2 links) and open
+///   attached Google Drive video links.
 class PhotoGalleryScreen extends ConsumerStatefulWidget {
   final String eventId;
 
@@ -68,13 +69,16 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
   }
 
   Future<void> _deleteSelectedPhotos(List<Photo> photos) async {
-    final selectedPhotos = photos.where((p) => _selectedPhotoIds.contains(p.id)).toList();
+    final selectedPhotos =
+        photos.where((p) => _selectedPhotoIds.contains(p.id)).toList();
     if (selectedPhotos.isEmpty) return;
 
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+        ),
         title: Text('Delete ${selectedPhotos.length} item(s)?'),
         content: Text(
           'Are you sure you want to delete ${selectedPhotos.length} selected item(s)? This action cannot be undone.',
@@ -101,44 +105,45 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
     HapticFeedback.mediumImpact();
     setState(() {
       _isUploading = true;
-      _uploadProgress = 0;
-      _uploadStatusText = 'Deleting 0/${selectedPhotos.length}...';
+      _uploadProgress = 0.5;
+      _uploadStatusText = 'Deleting ${selectedPhotos.length} item(s)...';
     });
 
-    int deletedCount = 0;
-    final photoService = ref.read(photoServiceProvider);
+    try {
+      await ref.read(photoServiceProvider).deleteMultiplePhotos(selectedPhotos);
+      ref.invalidate(eventPhotosProvider(widget.eventId));
 
-    for (final photo in selectedPhotos) {
-      try {
-        await photoService.deletePhoto(photo);
-        deletedCount++;
-        if (mounted) {
-          setState(() {
-            _uploadProgress = deletedCount / selectedPhotos.length;
-            _uploadStatusText = 'Deleting $deletedCount/${selectedPhotos.length}...';
-          });
-        }
-      } catch (e) {
-        // Continue deleting remaining items
+      if (mounted) {
+        _clearSelection();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${selectedPhotos.length} item(s) deleted'),
+            backgroundColor: AppTheme.successColor,
+          ),
+        );
       }
-    }
-
-    ref.invalidate(eventPhotosProvider(widget.eventId));
-
-    if (mounted) {
-      _clearSelection();
-      setState(() {
-        _isUploading = false;
-        _uploadProgress = 0;
-        _uploadStatusText = null;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$deletedCount item(s) deleted'),
-          backgroundColor: AppTheme.successColor,
-        ),
-      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Delete failed: ${ErrorUtils.friendlyMessage(e)}'),
+            backgroundColor: AppTheme.errorColor,
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () => _deleteSelectedPhotos(photos),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUploading = false;
+          _uploadProgress = 0;
+          _uploadStatusText = null;
+        });
+      }
     }
   }
 
@@ -146,7 +151,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
   Widget build(BuildContext context) {
     final photosAsync = ref.watch(eventPhotosProvider(widget.eventId));
     final eventAsync = ref.watch(eventDetailProvider(widget.eventId));
-    final isAdminAsync = ref.watch(isAdminProvider);
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
     final allPhotos = photosAsync.value ?? [];
 
     return Scaffold(
@@ -160,11 +165,13 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
               actions: [
                 IconButton(
                   icon: Icon(
-                    _selectedPhotoIds.length == allPhotos.length && allPhotos.isNotEmpty
+                    _selectedPhotoIds.length == allPhotos.length &&
+                            allPhotos.isNotEmpty
                         ? Icons.deselect
                         : Icons.select_all,
                   ),
-                  tooltip: _selectedPhotoIds.length == allPhotos.length && allPhotos.isNotEmpty
+                  tooltip: _selectedPhotoIds.length == allPhotos.length &&
+                          allPhotos.isNotEmpty
                       ? 'Deselect All'
                       : 'Select All',
                   onPressed: () {
@@ -175,9 +182,12 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                     }
                   },
                 ),
-                if (isAdminAsync.value == true && _selectedPhotoIds.isNotEmpty)
+                if (isAdmin && _selectedPhotoIds.isNotEmpty)
                   IconButton(
-                    icon: const Icon(Icons.delete_outline, color: AppTheme.errorColor),
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      color: AppTheme.errorColor,
+                    ),
                     tooltip: 'Delete Selected',
                     onPressed: () => _deleteSelectedPhotos(allPhotos),
                   ),
@@ -190,7 +200,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                 error: (_, __) => const Text('Media Gallery'),
               ),
               actions: [
-                if (allPhotos.isNotEmpty)
+                if (isAdmin && allPhotos.isNotEmpty)
                   IconButton(
                     icon: const Icon(Icons.checklist_outlined),
                     tooltip: 'Select Items',
@@ -199,13 +209,13 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                       setState(() => _isSelectionMode = true);
                     },
                   ),
-                if (isAdminAsync.value == true)
+                if (isAdmin)
                   PopupMenuButton<String>(
                     enabled: !_isUploading,
                     icon: const Icon(Icons.add_a_photo_outlined),
                     onSelected: _handleUploadOption,
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
                         value: 'camera',
                         child: ListTile(
                           leading: Icon(Icons.camera_alt_outlined),
@@ -213,15 +223,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
-                      const PopupMenuItem(
-                        value: 'record_video',
-                        child: ListTile(
-                          leading: Icon(Icons.videocam_outlined),
-                          title: Text('Record Video'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'gallery',
                         child: ListTile(
                           leading: Icon(Icons.photo_library_outlined),
@@ -229,15 +231,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
-                      const PopupMenuItem(
-                        value: 'video_gallery',
-                        child: ListTile(
-                          leading: Icon(Icons.video_library_outlined),
-                          title: Text('Video from Gallery'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'multi',
                         child: ListTile(
                           leading: Icon(Icons.photo_library),
@@ -245,12 +239,12 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
-                      const PopupMenuItem(
-                        value: 'video_link',
+                      PopupMenuItem(
+                        value: 'google_drive_link',
                         child: ListTile(
-                          leading: Icon(Icons.link),
-                          title: Text('Add Video Link'),
-                          subtitle: Text('YouTube / Vimeo'),
+                          leading: Icon(Icons.add_to_drive_outlined),
+                          title: Text('Add Google Drive Video'),
+                          subtitle: Text('Video file or folder link'),
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
@@ -260,7 +254,6 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
             ),
       body: Column(
         children: [
-          // Upload progress indicator
           if (_isUploading)
             Container(
               padding: const EdgeInsets.all(AppTheme.spacingMD),
@@ -296,35 +289,42 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                     child: LinearProgressIndicator(
                       value: _uploadProgress,
                       backgroundColor: AppTheme.dividerColor,
-                      valueColor: const AlwaysStoppedAnimation(AppTheme.primaryColor),
+                      valueColor:
+                          const AlwaysStoppedAnimation(AppTheme.primaryColor),
                     ),
                   ),
                 ],
               ),
             ),
-
-          // Photo grid
           Expanded(
             child: photosAsync.when(
               data: (photos) => photos.isEmpty
-                  ? _buildEmptyState()
-                  : _buildPhotoGrid(photos),
+                  ? _buildEmptyState(isAdmin)
+                  : _buildPhotoGrid(photos, isAdmin),
               loading: () => _buildLoadingGrid(),
               error: (error, _) => Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.error_outline,
-                        size: 48, color: AppTheme.errorColor.withValues(alpha: 0.5)),
+                    Icon(
+                      Icons.error_outline,
+                      size: 48,
+                      color: AppTheme.errorColor.withValues(alpha: 0.5),
+                    ),
                     const SizedBox(height: 12),
-                    Text('Failed to load photos',
-                        style: Theme.of(context).textTheme.bodyLarge),
+                    Text(
+                      'Failed to load media',
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
                     const SizedBox(height: 4),
-                    Text(ErrorUtils.friendlyMessage(error),
-                        style: Theme.of(context).textTheme.bodySmall),
+                    Text(
+                      ErrorUtils.friendlyMessage(error),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                     const SizedBox(height: 16),
                     ElevatedButton(
-                      onPressed: () => ref.invalidate(eventPhotosProvider(widget.eventId)),
+                      onPressed: () =>
+                          ref.invalidate(eventPhotosProvider(widget.eventId)),
                       child: const Text('Retry'),
                     ),
                   ],
@@ -337,7 +337,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(bool isAdmin) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -356,14 +356,17 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            'No Photos Yet',
+            'No Media Yet',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   color: AppTheme.textSecondary,
                 ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Tap the camera icon above to add photos',
+            isAdmin
+                ? 'Tap the camera icon above to add photos or Google Drive video links'
+                : 'No photos or videos have been added for this event yet',
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: AppTheme.textHint,
                 ),
@@ -382,13 +385,11 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
         mainAxisSpacing: 4,
       ),
       itemCount: 12,
-      itemBuilder: (context, index) {
-        return const ShimmerGridTile();
-      },
+      itemBuilder: (context, index) => const ShimmerGridTile(),
     );
   }
 
-  Widget _buildPhotoGrid(List<Photo> photos) {
+  Widget _buildPhotoGrid(List<Photo> photos, bool isAdmin) {
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(eventPhotosProvider(widget.eventId));
@@ -415,16 +416,18 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                 _openPhotoViewer(photos, index);
               }
             },
-            onLongPress: () {
-              if (!_isSelectionMode) {
-                setState(() {
-                  _isSelectionMode = true;
-                  _toggleSelection(photo.id);
-                });
-              } else {
-                _toggleSelection(photo.id);
-              }
-            },
+            onLongPress: isAdmin
+                ? () {
+                    if (!_isSelectionMode) {
+                      setState(() {
+                        _isSelectionMode = true;
+                        _toggleSelection(photo.id);
+                      });
+                    } else {
+                      _toggleSelection(photo.id);
+                    }
+                  }
+                : null,
           );
         },
       ),
@@ -439,7 +442,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
           initialIndex: initialIndex,
           eventId: widget.eventId,
           onDelete: (photo) => _deletePhoto(photo),
-          onToggleFeatured: (photo) => _toggleFeatured(photo),
+          onUpdateTitle: (photo, title) => _updateTitle(photo, title),
         ),
       ),
     );
@@ -459,35 +462,21 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
             await _uploadSinglePhoto(xFile, event.projectId);
           }
           break;
-        case 'record_video':
-          final xFile = await photoService.pickVideo(source: ImageSource.camera);
-          if (xFile != null) {
-            await _uploadVideo(xFile, event.projectId);
-          }
-          break;
         case 'gallery':
-          final xFile = await photoService.pickImage(source: ImageSource.gallery);
+          final xFile =
+              await photoService.pickImage(source: ImageSource.gallery);
           if (xFile != null) {
             await _uploadSinglePhoto(xFile, event.projectId);
-          }
-          break;
-        case 'video_gallery':
-          final xFile = await photoService.pickVideo(source: ImageSource.gallery);
-          if (xFile != null) {
-            await _uploadVideo(xFile, event.projectId);
           }
           break;
         case 'multi':
           final xFiles = await photoService.pickMultipleImages();
           if (xFiles.isNotEmpty) {
-            await _uploadMultiplePhotos(
-              xFiles,
-              event.projectId,
-            );
+            await _uploadMultiplePhotos(xFiles, event.projectId);
           }
           break;
-        case 'video_link':
-          await _addVideoLink();
+        case 'google_drive_link':
+          await _addGoogleDriveVideoLink();
           break;
       }
     } catch (e) {
@@ -498,146 +487,156 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
     }
   }
 
-  /// Attach a YouTube/Vimeo link — no upload, no storage cost.
-  Future<void> _addVideoLink() async {
-    final controller = TextEditingController();
-    final input = await showDialog<String>(
+  /// Attach a Google Drive video or folder link with an optional title/label.
+  /// Preserves dialog inputs if saving fails so the admin can retry cleanly.
+  Future<void> _addGoogleDriveVideoLink({
+    String initialUrl = '',
+    String initialTitle = '',
+  }) async {
+    final urlController = TextEditingController(text: initialUrl);
+    final titleController = TextEditingController(text: initialTitle);
+    String? validationError;
+
+    final result = await showDialog<({String url, String title})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-        ),
-        title: const Text('Add Video Link'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Paste a YouTube or Vimeo link. Linked videos use no storage or '
-              'bandwidth from your Supabase project.',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                hintText: 'https://www.youtube.com/watch?v=…',
-                prefixIcon: Icon(Icons.link),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+          ),
+          title: const Text('Add Google Drive Video'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Paste a Google Drive video file or folder link. Ensure Drive '
+                'sharing permissions allow signed-in members to view.',
+                style: Theme.of(ctx).textTheme.bodySmall,
               ),
-              onSubmitted: (value) => Navigator.pop(ctx, value),
+              const SizedBox(height: 12),
+              TextField(
+                controller: urlController,
+                autofocus: true,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Google Drive URL *',
+                  hintText: 'https://drive.google.com/file/d/...',
+                  prefixIcon: const Icon(Icons.add_to_drive_outlined),
+                  errorText: validationError,
+                ),
+                onChanged: (_) {
+                  if (validationError != null) {
+                    setDialogState(() => validationError = null);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: titleController,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: 'Title / Label (optional)',
+                  hintText: 'e.g., Food Drive Highlights',
+                  prefixIcon: Icon(Icons.title),
+                ),
+                onSubmitted: (_) {
+                  final normalized =
+                      MediaUtils.normalizeGoogleDriveLink(urlController.text);
+                  if (normalized == null) {
+                    setDialogState(() {
+                      validationError =
+                          'Enter a valid Google Drive file or folder link';
+                    });
+                    return;
+                  }
+                  Navigator.pop(
+                    ctx,
+                    (url: normalized, title: titleController.text.trim()),
+                  );
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final normalized =
+                    MediaUtils.normalizeGoogleDriveLink(urlController.text);
+                if (normalized == null) {
+                  setDialogState(() {
+                    validationError =
+                        'Enter a valid Google Drive file or folder link';
+                  });
+                  return;
+                }
+                Navigator.pop(
+                  ctx,
+                  (url: normalized, title: titleController.text.trim()),
+                );
+              },
+              child: const Text('Add'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Add'),
-          ),
-        ],
       ),
     );
-    controller.dispose();
 
-    if (input == null || input.trim().isEmpty) return;
+    urlController.dispose();
+    titleController.dispose();
 
-    final normalized = MediaUtils.normalizeVideoLink(input);
-    if (normalized == null) {
+    if (result == null) return;
+
+    setState(() {
+      _isUploading = true;
+      _uploadProgress = 0.5;
+      _uploadStatusText = 'Saving Google Drive link...';
+    });
+
+    try {
+      await ref.read(photoServiceProvider).addGoogleDriveVideoLink(
+            eventId: widget.eventId,
+            link: result.url,
+            title: result.title,
+          );
+      ref.invalidate(eventPhotosProvider(widget.eventId));
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Enter a valid YouTube or Vimeo video link'),
+            content: Text('Google Drive video link added'),
+            backgroundColor: AppTheme.successColor,
+          ),
+        );
+      }
+    } on MediaValidationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
             backgroundColor: AppTheme.errorColor,
           ),
-        );
-      }
-      return;
-    }
-
-    setState(() {
-      _isUploading = true;
-      _uploadProgress = 0.5;
-      _uploadStatusText = 'Saving video link...';
-    });
-
-    try {
-      await ref.read(photoServiceProvider).addExternalVideoLink(
-            eventId: widget.eventId,
-            link: normalized,
-          );
-      ref.invalidate(eventPhotosProvider(widget.eventId));
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Video link added'),
-            backgroundColor: AppTheme.successColor,
-          ),
-        );
-      }
-    } on MediaValidationException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message), backgroundColor: AppTheme.errorColor),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ErrorUtils.showErrorSnackBar(context, e);
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isUploading = false;
-          _uploadProgress = 0;
-          _uploadStatusText = null;
-        });
-      }
-    }
-  }
-
-  Future<void> _uploadVideo(XFile videoFile, String projectId) async {
-    setState(() {
-      _isUploading = true;
-      _uploadProgress = 0.5;
-      _uploadStatusText = 'Uploading video...';
-    });
-
-    try {
-      await ref.read(photoServiceProvider).uploadVideo(
-            eventId: widget.eventId,
-            projectId: projectId,
-            videoFile: videoFile,
-          );
-
-      ref.invalidate(eventPhotosProvider(widget.eventId));
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Video uploaded successfully'),
-            backgroundColor: AppTheme.successColor,
-          ),
-        );
-      }
-    } on MediaValidationException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message), backgroundColor: AppTheme.errorColor),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Video upload failed: ${ErrorUtils.friendlyMessage(e)}'),
+            content: Text('Failed to save link: ${ErrorUtils.friendlyMessage(e)}'),
             backgroundColor: AppTheme.errorColor,
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () => _addGoogleDriveVideoLink(
+                initialUrl: result.url,
+                initialTitle: result.title,
+              ),
+            ),
           ),
         );
       }
@@ -655,8 +654,8 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
   Future<void> _uploadSinglePhoto(XFile file, String projectId) async {
     setState(() {
       _isUploading = true;
-      _uploadProgress = 0;
-      _uploadStatusText = 'Uploading photo...';
+      _uploadProgress = 0.4;
+      _uploadStatusText = 'Compressing & uploading photo...';
     });
 
     try {
@@ -676,12 +675,26 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
           ),
         );
       }
+    } on MediaValidationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Upload failed: $e'),
+            content: Text('Upload failed: ${ErrorUtils.friendlyMessage(e)}'),
             backgroundColor: AppTheme.errorColor,
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () => _uploadSinglePhoto(file, projectId),
+            ),
           ),
         );
       }
@@ -706,6 +719,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
     final photoService = ref.read(photoServiceProvider);
     int uploaded = 0;
     int failed = 0;
+    List<XFile> failedFiles = const [];
     int lastRefreshedAt = 0;
     String? lastError;
 
@@ -717,6 +731,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
       )) {
         uploaded = progress.uploadedCount;
         failed = progress.failedCount;
+        failedFiles = progress.failedFiles;
         if (progress.errorMessage != null) {
           lastError = progress.errorMessage;
         }
@@ -730,7 +745,6 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
           });
         }
 
-        // Refresh the gallery periodically during large batches so photos appear incrementally.
         if (uploaded - lastRefreshedAt >= 10) {
           lastRefreshedAt = uploaded;
           ref.invalidate(eventPhotosProvider(widget.eventId));
@@ -758,7 +772,16 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(message),
-            backgroundColor: uploaded > 0 ? AppTheme.successColor : AppTheme.errorColor,
+            backgroundColor:
+                failed == 0 ? AppTheme.successColor : AppTheme.errorColor,
+            action: failedFiles.isNotEmpty
+                ? SnackBarAction(
+                    label: 'Retry Failed',
+                    textColor: Colors.white,
+                    onPressed: () =>
+                        _uploadMultiplePhotos(failedFiles, projectId),
+                  )
+                : null,
           ),
         );
       }
@@ -772,8 +795,8 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Photo deleted'),
+          SnackBar(
+            content: Text(photo.isVideo ? 'Video link deleted' : 'Photo deleted'),
             backgroundColor: AppTheme.successColor,
           ),
         );
@@ -785,9 +808,9 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
     }
   }
 
-  Future<void> _toggleFeatured(Photo photo) async {
+  Future<void> _updateTitle(Photo photo, String? title) async {
     try {
-      await ref.read(photoServiceProvider).toggleFeatured(photo.id, !photo.isFeatured);
+      await ref.read(photoServiceProvider).updateTitle(photo.id, title);
       ref.invalidate(eventPhotosProvider(widget.eventId));
     } catch (e) {
       if (mounted) {
@@ -816,6 +839,8 @@ class _PhotoGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cacheKey = photo.thumbnailPath ?? photo.filePath ?? photo.id;
+
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -826,11 +851,11 @@ class _PhotoGridTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (photo.thumbnailUrl != null || photo.isPhoto)
+              if (photo.isPhoto && photo.displayUrl.isNotEmpty)
                 CachedNetworkImage(
                   imageUrl: photo.displayUrl,
+                  cacheKey: cacheKey,
                   fit: BoxFit.cover,
-                  // Decode at tile size (3-column grid) instead of full res.
                   memCacheWidth: AppConstants.gridThumbnailCachePx,
                   memCacheHeight: AppConstants.gridThumbnailCachePx,
                   maxWidthDiskCache: AppConstants.gridThumbnailCachePx,
@@ -842,8 +867,8 @@ class _PhotoGridTile extends StatelessWidget {
                   ),
                   errorWidget: (context, url, error) => Container(
                     color: AppTheme.shimmerBase(context),
-                    child: Icon(
-                      photo.isVideo ? Icons.videocam : Icons.broken_image,
+                    child: const Icon(
+                      Icons.broken_image,
                       color: Colors.white70,
                       size: 32,
                     ),
@@ -851,73 +876,66 @@ class _PhotoGridTile extends StatelessWidget {
                 )
               else
                 Container(
-                  color: AppTheme.shimmerBase(context),
-                  child: const Center(
-                    child: Icon(
-                      Icons.play_circle_fill,
-                      color: Colors.white70,
-                      size: 40,
-                    ),
+                  color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        photo.isDriveFolder
+                            ? Icons.folder_outlined
+                            : Icons.play_circle_fill,
+                        color: AppTheme.primaryColor,
+                        size: 38,
+                      ),
+                      if (photo.title != null && photo.title!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            photo.title!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
 
-              // Video overlay & play icon
-              if (photo.isVideo) ...[
-                Container(
-                  color: Colors.black.withValues(alpha: 0.25),
-                ),
-                const Center(
-                  child: Icon(
-                    Icons.play_circle_fill,
-                    size: 36,
-                    color: Colors.white,
-                  ),
-                ),
+              // Google Drive badge on video tiles
+              if (photo.isVideo)
                 Positioned(
                   bottom: 4,
                   left: 4,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.7),
+                      color: Colors.black.withValues(alpha: 0.72),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.videocam, size: 12, color: Colors.white),
-                        if (photo.formattedDuration.isNotEmpty) ...[
-                          const SizedBox(width: 3),
-                          Text(
-                            photo.formattedDuration,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        Icon(
+                          photo.isDriveFolder
+                              ? Icons.folder
+                              : Icons.add_to_drive,
+                          size: 11,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          photo.isDriveFolder ? 'Folder' : 'Drive',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
                           ),
-                        ],
+                        ),
                       ],
-                    ),
-                  ),
-                ),
-              ],
-
-              // Featured star indicator
-              if (photo.isFeatured && !isSelectionMode)
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.secondaryColor,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.star,
-                      size: 14,
-                      color: Colors.white,
                     ),
                   ),
                 ),
@@ -938,7 +956,9 @@ class _PhotoGridTile extends StatelessWidget {
                     height: 24,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: isSelected ? AppTheme.primaryColor : Colors.black.withValues(alpha: 0.4),
+                      color: isSelected
+                          ? AppTheme.primaryColor
+                          : Colors.black.withValues(alpha: 0.4),
                       border: Border.all(
                         color: Colors.white,
                         width: 1.5,
@@ -968,15 +988,15 @@ class _PhotoViewerScreen extends ConsumerStatefulWidget {
   final List<Photo> photos;
   final int initialIndex;
   final String eventId;
-  final Function(Photo) onDelete;
-  final Function(Photo) onToggleFeatured;
+  final Future<void> Function(Photo) onDelete;
+  final Future<void> Function(Photo, String?) onUpdateTitle;
 
   const _PhotoViewerScreen({
     required this.photos,
     required this.initialIndex,
     required this.eventId,
     required this.onDelete,
-    required this.onToggleFeatured,
+    required this.onUpdateTitle,
   });
 
   @override
@@ -986,10 +1006,12 @@ class _PhotoViewerScreen extends ConsumerStatefulWidget {
 class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
   late PageController _pageController;
   late int _currentIndex;
+  late List<Photo> _items;
 
   @override
   void initState() {
     super.initState();
+    _items = List<Photo>.from(widget.photos);
     _currentIndex = widget.initialIndex;
     _pageController = PageController(initialPage: widget.initialIndex);
   }
@@ -1000,18 +1022,56 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
     super.dispose();
   }
 
-  Photo get _currentPhoto => widget.photos[_currentIndex];
+  Photo get _currentPhoto => _items[_currentIndex];
 
   Future<void> _launchVideo(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
+    final uri = Uri.tryParse(url);
+    if (uri != null && await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open video player')),
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open Google Drive link')),
+      );
+    }
+  }
+
+  Future<void> _editTitle() async {
+    final controller = TextEditingController(text: _currentPhoto.title ?? '');
+    final newTitle = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Title / Label'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Enter an optional title or label',
+          ),
+          onSubmitted: (val) => Navigator.pop(ctx, val),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+
+    if (newTitle == null) return;
+    final trimmed = newTitle.trim();
+    await widget.onUpdateTitle(_currentPhoto, trimmed.isEmpty ? null : trimmed);
+    if (mounted) {
+      setState(() {
+        _items[_currentIndex] = _currentPhoto.copyWith(
+          title: trimmed.isEmpty ? null : trimmed,
         );
-      }
+      });
     }
   }
 
@@ -1025,65 +1085,45 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
         backgroundColor: Colors.black.withValues(alpha: 0.8),
         foregroundColor: Colors.white,
         title: Text(
-          '${_currentIndex + 1} / ${widget.photos.length}',
+          '${_currentIndex + 1} / ${_items.length}',
           style: const TextStyle(color: Colors.white),
         ),
         actions: [
           if (_currentPhoto.isVideo)
             IconButton(
               icon: const Icon(Icons.open_in_new, color: Colors.white),
-              onPressed: () => _launchVideo(_currentPhoto.url),
-              tooltip: 'Play in video player',
+              onPressed: () => _launchVideo(_currentPhoto.effectiveVideoUrl),
+              tooltip: 'Open in Google Drive',
             ),
           if (isAdmin) ...[
             IconButton(
-              icon: Icon(
-                _currentPhoto.isFeatured ? Icons.star : Icons.star_border,
-                color: _currentPhoto.isFeatured
-                    ? AppTheme.secondaryColor
-                    : Colors.white,
-              ),
-              onPressed: () {
-                widget.onToggleFeatured(_currentPhoto);
-                setState(() {});
-              },
-              tooltip: 'Toggle featured',
+              icon: const Icon(Icons.edit_outlined, color: Colors.white),
+              onPressed: _editTitle,
+              tooltip: 'Edit title',
             ),
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.white),
-              onPressed: () => _confirmDelete(),
-              tooltip: _currentPhoto.isVideo ? 'Delete video' : 'Delete photo',
+              onPressed: _confirmDelete,
+              tooltip: _currentPhoto.isVideo ? 'Delete video link' : 'Delete photo',
             ),
           ],
         ],
       ),
       body: Stack(
         children: [
-          // Swipeable media items
           PageView.builder(
             controller: _pageController,
-            itemCount: widget.photos.length,
+            itemCount: _items.length,
             onPageChanged: (index) {
               setState(() => _currentIndex = index);
             },
             itemBuilder: (context, index) {
-              final photo = widget.photos[index];
+              final photo = _items[index];
 
               if (photo.isVideo) {
-                if (photo.isExternalVideo) {
-                  return _buildExternalVideo(photo);
-                }
-                // Only the visible page owns a controller: swiping to another
-                // item pauses and disposes the previous player.
-                return MediaVideoPlayer(
-                  url: photo.url,
-                  posterUrl: photo.thumbnailUrl,
-                  isActive: index == _currentIndex,
-                );
+                return _buildGoogleDriveVideo(photo);
               }
 
-              // Decode at most at the on-screen physical width so full-res
-              // images never inflate the image cache.
               final cacheWidth = (MediaQuery.sizeOf(context).width *
                       MediaQuery.devicePixelRatioOf(context))
                   .round()
@@ -1097,22 +1137,24 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
                   tag: 'photo_${photo.id}',
                   child: Center(
                     child: CachedNetworkImage(
-                      imageUrl: photo.url,
+                      imageUrl: photo.url ?? '',
+                      cacheKey: photo.filePath ?? photo.id,
                       fit: BoxFit.contain,
                       memCacheWidth: cacheWidth,
                       placeholder: (context, url) =>
                           const CircularProgressIndicator(color: Colors.white),
-                      errorWidget: (context, url, error) =>
-                          const Icon(Icons.broken_image, color: Colors.white54, size: 64),
+                      errorWidget: (context, url, error) => const Icon(
+                        Icons.broken_image,
+                        color: Colors.white54,
+                        size: 64,
+                      ),
                     ),
                   ),
                 ),
               );
             },
           ),
-
-          // Caption overlay
-          if (_currentPhoto.caption != null)
+          if (_currentPhoto.title != null && _currentPhoto.title!.isNotEmpty)
             Positioned(
               bottom: 0,
               left: 0,
@@ -1132,11 +1174,8 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
                 child: SafeArea(
                   top: false,
                   child: Text(
-                    _currentPhoto.caption!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                    ),
+                    _currentPhoto.title!,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -1147,88 +1186,82 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
     );
   }
 
-  /// Poster + launch button for YouTube/Vimeo links (nothing is streamed
-  /// in-app, so there is zero storage or bandwidth cost).
-  Widget _buildExternalVideo(Photo photo) {
-    final poster = photo.thumbnailUrl;
-    final host = photo.url.toLowerCase().contains('vimeo') ? 'Vimeo' : 'YouTube';
+  Widget _buildGoogleDriveVideo(Photo photo) {
+    final defaultTitle = photo.isDriveFolder
+        ? 'Google Drive Video Folder'
+        : 'Google Drive Video';
+    final displayTitle = (photo.title != null && photo.title!.isNotEmpty)
+        ? photo.title!
+        : defaultTitle;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (poster != null && poster.isNotEmpty)
-          CachedNetworkImage(
-            imageUrl: poster,
-            fit: BoxFit.cover,
-            memCacheWidth: AppConstants.detailImageCachePx,
-            maxWidthDiskCache: AppConstants.detailImageCachePx,
-            placeholder: (_, __) => const ColoredBox(color: Colors.black),
-            errorWidget: (_, __, ___) => const ColoredBox(color: Colors.black),
-          )
-        else
-          const ColoredBox(color: Colors.black),
-        ColoredBox(color: Colors.black.withValues(alpha: 0.3)),
-        Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              GestureDetector(
-                onTap: () => _launchVideo(photo.url),
-                child: Container(
-                  width: 90,
-                  height: 90,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.9),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        blurRadius: 16,
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    size: 60,
-                    color: Colors.white,
-                  ),
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            GestureDetector(
+              onTap: () => _launchVideo(photo.effectiveVideoUrl),
+              child: Container(
+                width: 90,
+                height: 90,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.9),
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  photo.isDriveFolder
+                      ? Icons.folder_open_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 54,
+                  color: Colors.white,
                 ),
               ),
-              const SizedBox(height: 20),
-              Text(
-                'Linked $host Video',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.9),
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              displayTitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.95),
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Opens in Google Drive',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.65),
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: () => _launchVideo(photo.effectiveVideoUrl),
+              icon: const Icon(Icons.open_in_new),
+              label: Text(
+                photo.isDriveFolder ? 'Open Drive Folder' : 'Watch in Google Drive',
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Opens in $host — no data used from app storage',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.6),
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () => _launchVideo(photo.url),
-                icon: const Icon(Icons.play_circle_fill),
-                label: const Text('Watch Video'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -1236,8 +1269,12 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete Photo'),
-        content: const Text('This photo will be permanently deleted. Continue?'),
+        title: Text(_currentPhoto.isVideo ? 'Delete Video Link' : 'Delete Photo'),
+        content: Text(
+          _currentPhoto.isVideo
+              ? 'This Google Drive video link will be removed from the event. Continue?'
+              : 'This photo will be permanently deleted. Continue?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -1253,8 +1290,8 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
     );
 
     if (confirmed == true && mounted) {
-      widget.onDelete(_currentPhoto);
-      Navigator.pop(context);
+      await widget.onDelete(_currentPhoto);
+      if (mounted) Navigator.pop(context);
     }
   }
 }

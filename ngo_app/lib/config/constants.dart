@@ -17,14 +17,14 @@ class AppConstants {
 
   // Image Settings (applied client-side before every upload)
   //
-  // Images are downscaled to fit inside a 1440x1440 box and re-encoded as
-  // JPEG at [imageQuality]; the compressor then walks quality down until the
-  // file fits within [imageTargetMaxBytes]. This keeps uploads ~200-400 KB
-  // without visible loss, saving both Supabase storage and bandwidth.
-  static const int imageMaxWidth = 1440;
-  static const int imageMaxHeight = 1440;
+  // Images are downscaled to fit inside a 1600x1600 box (~1600 px longest side
+  // per PRD v2.0 F04) and re-encoded as JPEG at [imageQuality]; the compressor
+  // then walks quality down until the file fits within [imageTargetMaxBytes].
+  static const int imageMaxWidth = 1600;
+  static const int imageMaxHeight = 1600;
   static const int imageQuality = 78;
   static const int imageTargetMaxBytes = 400 * 1024;
+  static const int imageRawMaxBytes = 25 * 1024 * 1024; // Reject corrupt/huge raw files (>25 MB)
 
   // Thumbnails stored alongside full-size images
   static const int thumbnailWidth = 300;
