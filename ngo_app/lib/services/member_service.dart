@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -8,14 +7,12 @@ import '../config/constants.dart';
 import '../config/supabase_config.dart';
 import '../models/enums.dart';
 import '../models/member.dart';
-import '../utils/media_utils.dart';
+import '../utils/r2_storage_helper.dart';
 import '../utils/search_utils.dart';
 import 'auth_service.dart';
 
 /// Service for member CRUD operations and viewer-safe projections via Supabase.
 class MemberService {
-  static const String _r2FunctionName = 'r2-media';
-
   final SupabaseClient _client;
   final http.Client _httpClient;
 
@@ -179,77 +176,27 @@ class MemberService {
 
   /// Upload a member profile photo to private Cloudflare R2 via `r2-media`
   /// and return the stored R2 object path (`members/<id>/profile.jpg`).
-  Future<String> uploadProfilePhoto(String memberId, XFile file) async {
-    await MediaUtils.validateImageFile(file);
-    final storagePath = SupabaseConfig.memberPhotoPath(memberId);
-    final bytes = await MediaUtils.compressAvatar(file);
-
-    final res = await _client.functions.invoke(
-      _r2FunctionName,
-      body: {
-        'action': 'upload_url',
-        'path': storagePath,
-        'contentType': 'image/jpeg',
-      },
+  Future<String> uploadProfilePhoto(String memberId, XFile file) {
+    return R2StorageHelper.uploadAvatar(
+      client: _client,
+      httpClient: _httpClient,
+      storagePath: SupabaseConfig.memberPhotoPath(memberId),
+      file: file,
     );
-    final data = res.data;
-    if (data is! Map || data['uploadUrl'] is! String) {
-      throw Exception('Failed to obtain upload URL from server.');
-    }
-
-    final uploadResponse = await _httpClient.put(
-      Uri.parse(data['uploadUrl'] as String),
-      headers: {'Content-Type': 'image/jpeg'},
-      body: bytes,
-    );
-    if (uploadResponse.statusCode < 200 || uploadResponse.statusCode >= 300) {
-      throw Exception(
-        'Cloudflare R2 upload failed (HTTP ${uploadResponse.statusCode}).',
-      );
-    }
-
-    return storagePath;
   }
 
   /// Resolve private R2 object paths on [members] to temporary presigned URLs.
   Future<List<Member>> _resolveMemberPhotos(List<Member> members) async {
-    final r2Paths = <String>{};
-    for (final m in members) {
-      if (m.photo != null &&
-          m.photo!.isNotEmpty &&
-          !m.photo!.startsWith('http')) {
-        r2Paths.add(m.photo!);
-      }
-    }
-    if (r2Paths.isEmpty) return members;
+    final urls = await R2StorageHelper.resolveReadUrls(
+      _client,
+      members.map((m) => m.photo),
+    );
+    if (urls.isEmpty) return members;
 
-    try {
-      final urls = <String, String>{};
-      final pathList = r2Paths.toList();
-      for (var i = 0; i < pathList.length; i += 100) {
-        final chunk = pathList.sublist(i, (i + 100).clamp(0, pathList.length));
-        final res = await _client.functions.invoke(
-          _r2FunctionName,
-          body: {'action': 'read_urls', 'paths': chunk},
-        );
-        final data = res.data;
-        if (data is Map && data['urls'] is Map) {
-          for (final entry in (data['urls'] as Map).entries) {
-            if (entry.key is String && entry.value is String) {
-              urls[entry.key as String] = entry.value as String;
-            }
-          }
-        }
-      }
-
-      return members.map((m) {
-        if (m.photo == null || m.photo!.startsWith('http')) return m;
-        return m.copyWith(resolvedPhotoUrl: urls[m.photo!]);
-      }).toList();
-    } catch (e) {
-      debugPrint('[MemberService] Failed to resolve R2 member photos: $e');
-      return members;
-    }
+    return members.map((m) {
+      if (m.photo == null || m.photo!.startsWith('http')) return m;
+      return m.copyWith(resolvedPhotoUrl: urls[m.photo!]);
+    }).toList();
   }
 
   /// Get active member count.

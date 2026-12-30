@@ -1,16 +1,22 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/constants.dart';
+import '../config/supabase_config.dart';
 import '../models/enums.dart';
 import '../models/profile.dart';
+import '../utils/r2_storage_helper.dart';
 
 /// Authentication, role, and F07 profile service wrapping Supabase Auth & PostgreSQL.
 class AuthService {
   final SupabaseClient _client;
+  final http.Client _httpClient;
 
-  AuthService(this._client);
+  AuthService(this._client, {http.Client? httpClient})
+      : _httpClient = httpClient ?? http.Client();
 
   /// Current authenticated user, if any.
   User? get currentUser => _client.auth.currentUser;
@@ -162,11 +168,53 @@ class AuthService {
       }
     }
 
+    final urls = await R2StorageHelper.resolveReadUrls(_client, [
+      profile?.photo,
+      member?.photo,
+    ]);
+    if (urls.isNotEmpty) {
+      if (profile?.photo != null && !profile!.photo!.startsWith('http')) {
+        profile = profile.copyWith(resolvedPhotoUrl: urls[profile.photo!]);
+      }
+      if (member?.photo != null && !member!.photo!.startsWith('http')) {
+        member = member.copyWith(resolvedPhotoUrl: urls[member.photo!]);
+      }
+    }
+
     return UserProfileData(
       user: user,
       profile: profile,
       role: profile?.role ?? AppRole.viewer,
       member: member,
+    );
+  }
+
+  /// F07: Upload own profile photo to private Cloudflare R2 via `r2-media`
+  /// and return the stored R2 object path (`profiles/<userId>/profile.jpg`).
+  Future<String> uploadOwnProfilePhoto(XFile file) {
+    final user = currentUser;
+    if (user == null) {
+      throw StateError('Authentication required to upload profile photo.');
+    }
+    return R2StorageHelper.uploadAvatar(
+      client: _client,
+      httpClient: _httpClient,
+      storagePath: SupabaseConfig.userProfilePhotoPath(user.id),
+      file: file,
+    );
+  }
+
+  /// F07: Upload linked member profile photo to private Cloudflare R2 via `r2-media`
+  /// and return the stored R2 object path (`members/<memberId>/profile.jpg`).
+  Future<String> uploadLinkedMemberPhoto(String memberId, XFile file) {
+    if (currentUser == null) {
+      throw StateError('Authentication required to upload profile photo.');
+    }
+    return R2StorageHelper.uploadAvatar(
+      client: _client,
+      httpClient: _httpClient,
+      storagePath: SupabaseConfig.memberPhotoPath(memberId),
+      file: file,
     );
   }
 
@@ -321,9 +369,9 @@ class UserProfileData {
   }
 
   String? get photoUrl {
-    final p = profile?.photo?.trim();
+    final p = profile?.photoUrl?.trim();
     if (p != null && p.isNotEmpty) return p;
-    final m = member?.photo?.trim();
+    final m = member?.photoUrl?.trim();
     if (m != null && m.isNotEmpty) return m;
     return null;
   }

@@ -26,8 +26,26 @@ function isValidObjectPath(path: unknown): path is string {
   return (
     trimmed.startsWith('projects/') ||
     trimmed.startsWith('news/') ||
-    trimmed.startsWith('members/')
+    trimmed.startsWith('members/') ||
+    trimmed.startsWith('profiles/')
   );
+}
+
+function canUserWritePath(
+  path: string,
+  userId: string,
+  profile: { role?: string | null; member_id?: string | null } | null,
+): boolean {
+  if (profile?.role === 'admin') {
+    return true;
+  }
+  if (path === `profiles/${userId}/profile.jpg`) {
+    return true;
+  }
+  if (profile?.member_id && path === `members/${profile.member_id}/profile.jpg`) {
+    return true;
+  }
+  return false;
 }
 
 function encodeR2Path(bucket: string, key: string): string {
@@ -257,21 +275,25 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ urls, expiresIn: 3600 });
     }
 
-    // All write/delete actions require admin role
+    // Check user role and linked member_id for write/delete actions
     const { data: profile, error: profileError } = await supabase
       .from('profile')
-      .select('role')
+      .select('role, member_id')
       .eq('id', user.id)
+      .is('deleted_at', null)
       .maybeSingle();
 
-    if (profileError || profile?.role !== 'admin') {
-      return jsonResponse({ error: 'Admin permission required' }, 403);
+    if (profileError) {
+      return jsonResponse({ error: 'Failed to verify user permissions' }, 403);
     }
 
     if (action === 'upload_url') {
       const path = payload?.path;
       if (!isValidObjectPath(path)) {
         return jsonResponse({ error: 'Invalid object path' }, 400);
+      }
+      if (!canUserWritePath(path, user.id, profile)) {
+        return jsonResponse({ error: 'Admin permission required' }, 403);
       }
 
       const uploadUrl = await createPresignedUrl(r2Config, 'PUT', path, 300);
@@ -281,6 +303,9 @@ Deno.serve(async (req: Request) => {
     if (action === 'delete') {
       const rawPaths = Array.isArray(payload?.paths) ? payload.paths : [];
       const paths = rawPaths.filter(isValidObjectPath).slice(0, 100);
+      if (paths.some((p) => !canUserWritePath(p, user.id, profile))) {
+        return jsonResponse({ error: 'Admin permission required' }, 403);
+      }
       const deleted: string[] = [];
 
       for (const path of paths) {

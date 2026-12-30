@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../config/constants.dart';
@@ -10,6 +14,7 @@ import '../../config/theme.dart';
 import '../../models/enums.dart';
 import '../../models/profile.dart';
 import '../../services/auth_service.dart';
+import '../../services/member_service.dart';
 import '../../utils/error_utils.dart';
 import '../../widgets/shimmer_widgets.dart';
 
@@ -600,7 +605,8 @@ class ProfileScreen extends ConsumerWidget {
       builder: (_) => _EditOwnProfileSheet(
         initialName: profile?.name ?? fallbackName,
         initialMobile: profile?.mobile ?? '',
-        initialPhoto: profile?.photo ?? '',
+        initialPhoto: profile?.photo,
+        initialPhotoUrl: profile?.photoUrl,
       ),
     );
 
@@ -626,6 +632,8 @@ class ProfileScreen extends ConsumerWidget {
 
     if (saved == true && context.mounted) {
       ref.invalidate(userProfileProvider);
+      ref.invalidate(memberListProvider);
+      ref.invalidate(memberDetailProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Member details updated successfully')),
       );
@@ -729,12 +737,14 @@ class ProfileScreen extends ConsumerWidget {
 class _EditOwnProfileSheet extends ConsumerStatefulWidget {
   final String initialName;
   final String initialMobile;
-  final String initialPhoto;
+  final String? initialPhoto;
+  final String? initialPhotoUrl;
 
   const _EditOwnProfileSheet({
     required this.initialName,
     required this.initialMobile,
-    required this.initialPhoto,
+    this.initialPhoto,
+    this.initialPhotoUrl,
   });
 
   @override
@@ -746,7 +756,8 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _mobileController;
-  late final TextEditingController _photoController;
+  XFile? _selectedPhoto;
+  bool _removedPhoto = false;
   bool _saving = false;
   String? _error;
 
@@ -755,14 +766,12 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
     super.initState();
     _nameController = TextEditingController(text: widget.initialName);
     _mobileController = TextEditingController(text: widget.initialMobile);
-    _photoController = TextEditingController(text: widget.initialPhoto);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _mobileController.dispose();
-    _photoController.dispose();
     super.dispose();
   }
 
@@ -775,11 +784,17 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
     });
 
     try {
-      await ref.read(authServiceProvider).updateOwnProfile(
-            name: _nameController.text,
-            mobile: _mobileController.text,
-            photo: _photoController.text,
-          );
+      final authService = ref.read(authServiceProvider);
+      String? photo = _removedPhoto ? null : widget.initialPhoto;
+      if (_selectedPhoto != null) {
+        photo = await authService.uploadOwnProfilePhoto(_selectedPhoto!);
+      }
+
+      await authService.updateOwnProfile(
+        name: _nameController.text,
+        mobile: _mobileController.text,
+        photo: photo,
+      );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
@@ -827,6 +842,20 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
                 _ErrorBanner(message: _error!),
                 const SizedBox(height: AppTheme.spacingSM),
               ],
+              _ProfilePhotoPicker(
+                selectedPhoto: _selectedPhoto,
+                existingPhotoUrl: widget.initialPhotoUrl,
+                removed: _removedPhoto,
+                onPicked: (file) => setState(() {
+                  _selectedPhoto = file;
+                  _removedPhoto = false;
+                }),
+                onRemoved: () => setState(() {
+                  _selectedPhoto = null;
+                  _removedPhoto = true;
+                }),
+              ),
+              const SizedBox(height: AppTheme.spacingMD),
               TextFormField(
                 controller: _nameController,
                 decoration: const InputDecoration(
@@ -849,16 +878,6 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
                   prefixIcon: Icon(Icons.phone_outlined),
                 ),
                 keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: AppTheme.spacingSM),
-              TextFormField(
-                controller: _photoController,
-                decoration: const InputDecoration(
-                  labelText: 'Photo URL (optional)',
-                  prefixIcon: Icon(Icons.image_outlined),
-                ),
-                keyboardType: TextInputType.url,
               ),
               const SizedBox(height: AppTheme.spacingLG),
               Row(
@@ -911,7 +930,8 @@ class _EditLinkedMemberSheetState
   late final TextEditingController _nameController;
   late final TextEditingController _mobileController;
   late final TextEditingController _emailController;
-  late final TextEditingController _photoController;
+  XFile? _selectedPhoto;
+  bool _removedPhoto = false;
   DateTime? _dob;
   DateTime? _anniversary;
   bool _saving = false;
@@ -923,7 +943,6 @@ class _EditLinkedMemberSheetState
     _nameController = TextEditingController(text: widget.member.name);
     _mobileController = TextEditingController(text: widget.member.mobile);
     _emailController = TextEditingController(text: widget.member.email ?? '');
-    _photoController = TextEditingController(text: widget.member.photo ?? '');
     _dob = widget.member.dateOfBirth;
     _anniversary = widget.member.weddingAnniversary;
   }
@@ -933,7 +952,6 @@ class _EditLinkedMemberSheetState
     _nameController.dispose();
     _mobileController.dispose();
     _emailController.dispose();
-    _photoController.dispose();
     super.dispose();
   }
 
@@ -962,15 +980,24 @@ class _EditLinkedMemberSheetState
     });
 
     try {
-      await ref.read(authServiceProvider).updateLinkedMember(
-            memberId: widget.member.id,
-            name: _nameController.text,
-            mobile: _mobileController.text,
-            email: _emailController.text,
-            photo: _photoController.text,
-            dateOfBirth: _dob,
-            weddingAnniversary: _anniversary,
-          );
+      final authService = ref.read(authServiceProvider);
+      String? photo = _removedPhoto ? null : widget.member.photo;
+      if (_selectedPhoto != null) {
+        photo = await authService.uploadLinkedMemberPhoto(
+          widget.member.id,
+          _selectedPhoto!,
+        );
+      }
+
+      await authService.updateLinkedMember(
+        memberId: widget.member.id,
+        name: _nameController.text,
+        mobile: _mobileController.text,
+        email: _emailController.text,
+        photo: photo,
+        dateOfBirth: _dob,
+        weddingAnniversary: _anniversary,
+      );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
@@ -1018,6 +1045,20 @@ class _EditLinkedMemberSheetState
                 _ErrorBanner(message: _error!),
                 const SizedBox(height: AppTheme.spacingSM),
               ],
+              _ProfilePhotoPicker(
+                selectedPhoto: _selectedPhoto,
+                existingPhotoUrl: widget.member.photoUrl,
+                removed: _removedPhoto,
+                onPicked: (file) => setState(() {
+                  _selectedPhoto = file;
+                  _removedPhoto = false;
+                }),
+                onRemoved: () => setState(() {
+                  _selectedPhoto = null;
+                  _removedPhoto = true;
+                }),
+              ),
+              const SizedBox(height: AppTheme.spacingMD),
               TextFormField(
                 controller: _nameController,
                 decoration: const InputDecoration(
@@ -1047,15 +1088,6 @@ class _EditLinkedMemberSheetState
                   prefixIcon: Icon(Icons.email_outlined),
                 ),
                 keyboardType: TextInputType.emailAddress,
-              ),
-              const SizedBox(height: AppTheme.spacingSM),
-              TextFormField(
-                controller: _photoController,
-                decoration: const InputDecoration(
-                  labelText: 'Photo URL (optional)',
-                  prefixIcon: Icon(Icons.image_outlined),
-                ),
-                keyboardType: TextInputType.url,
               ),
               const SizedBox(height: AppTheme.spacingSM),
               _DatePickerRow(
@@ -1577,6 +1609,196 @@ class _ProfileShimmer extends StatelessWidget {
         SizedBox(height: 16),
         ShimmerCard(height: 120),
       ],
+    );
+  }
+}
+
+class _ProfilePhotoPicker extends StatelessWidget {
+  final XFile? selectedPhoto;
+  final String? existingPhotoUrl;
+  final bool removed;
+  final ValueChanged<XFile> onPicked;
+  final VoidCallback onRemoved;
+
+  const _ProfilePhotoPicker({
+    required this.selectedPhoto,
+    required this.existingPhotoUrl,
+    required this.removed,
+    required this.onPicked,
+    required this.onRemoved,
+  });
+
+  bool get _hasPhoto =>
+      selectedPhoto != null ||
+      (!removed && existingPhotoUrl != null && existingPhotoUrl!.isNotEmpty);
+
+  Future<void> _pick(BuildContext context) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Select Profile Photo',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('Take Photo'),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('Choose from Gallery'),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (source == null) return;
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: AppConstants.avatarMaxSize.toDouble(),
+      maxHeight: AppConstants.avatarMaxSize.toDouble(),
+      imageQuality: 100,
+    );
+    if (picked != null) {
+      onPicked(picked);
+    }
+  }
+
+  Widget _buildPreview(BuildContext context) {
+    const size = 96.0;
+    const cachePx = AppConstants.avatarMaxSize;
+
+    if (selectedPhoto != null) {
+      if (kIsWeb) {
+        return Image.network(
+          selectedPhoto!.path,
+          fit: BoxFit.cover,
+          width: size,
+          height: size,
+          errorBuilder: (_, __, ___) => _fallback(context),
+        );
+      }
+      return Image.file(
+        File(selectedPhoto!.path),
+        fit: BoxFit.cover,
+        width: size,
+        height: size,
+        cacheWidth: cachePx,
+        cacheHeight: cachePx,
+        errorBuilder: (_, __, ___) => _fallback(context),
+      );
+    }
+
+    if (!removed && existingPhotoUrl != null && existingPhotoUrl!.isNotEmpty) {
+      return CachedNetworkImage(
+        imageUrl: existingPhotoUrl!,
+        fit: BoxFit.cover,
+        width: size,
+        height: size,
+        memCacheWidth: cachePx,
+        memCacheHeight: cachePx,
+        placeholder: (_, __) => const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+        errorWidget: (_, __, ___) => _fallback(context),
+      );
+    }
+
+    return _fallback(context);
+  }
+
+  Widget _fallback(BuildContext context) {
+    return Icon(
+      Icons.person_outline,
+      size: 40,
+      color: AppTheme.primaryColor.withValues(alpha: 0.6),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        children: [
+          GestureDetector(
+            onTap: () => _pick(context),
+            child: Stack(
+              children: [
+                Container(
+                  width: 96,
+                  height: 96,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                    border: Border.all(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.35),
+                      width: 2,
+                    ),
+                  ),
+                  child: _buildPreview(context),
+                ),
+                Positioned(
+                  bottom: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: const BoxDecoration(
+                      color: AppTheme.primaryColor,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.camera_alt_outlined,
+                      color: Colors.white,
+                      size: 16,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: () => _pick(context),
+                icon: const Icon(Icons.add_a_photo_outlined, size: 16),
+                label: Text(_hasPhoto ? 'Change Photo' : 'Add Photo'),
+              ),
+              if (_hasPhoto)
+                TextButton.icon(
+                  onPressed: onRemoved,
+                  icon: const Icon(Icons.delete_outline,
+                      size: 16, color: AppTheme.errorColor),
+                  label: const Text(
+                    'Remove',
+                    style: TextStyle(color: AppTheme.errorColor),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

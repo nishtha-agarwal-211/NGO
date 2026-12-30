@@ -5,6 +5,7 @@ class UserProfile {
   final String id;
   final String? name;
   final String? photo;
+  final String? resolvedPhotoUrl;
   final String? mobile;
   final AppRole role;
   final String? memberId;
@@ -17,6 +18,7 @@ class UserProfile {
     required this.id,
     this.name,
     this.photo,
+    this.resolvedPhotoUrl,
     this.mobile,
     this.role = AppRole.viewer,
     this.memberId,
@@ -57,10 +59,16 @@ class UserProfile {
     };
   }
 
+  /// Displayable photo URL (presigned R2 URL or legacy HTTP URL).
+  String? get photoUrl =>
+      resolvedPhotoUrl ??
+      (photo != null && photo!.startsWith('http') ? photo : null);
+
   UserProfile copyWith({
     String? id,
     String? name,
     String? photo,
+    String? resolvedPhotoUrl,
     String? mobile,
     AppRole? role,
     String? memberId,
@@ -73,6 +81,7 @@ class UserProfile {
       id: id ?? this.id,
       name: name ?? this.name,
       photo: photo ?? this.photo,
+      resolvedPhotoUrl: resolvedPhotoUrl ?? this.resolvedPhotoUrl,
       mobile: mobile ?? this.mobile,
       role: role ?? this.role,
       memberId: memberId ?? this.memberId,
@@ -92,6 +101,7 @@ class LinkedMember {
   final String mobile;
   final String? email;
   final String? photo;
+  final String? resolvedPhotoUrl;
   final DateTime? dateOfBirth;
   final DateTime? weddingAnniversary;
   final String role;
@@ -107,6 +117,7 @@ class LinkedMember {
     required this.mobile,
     this.email,
     this.photo,
+    this.resolvedPhotoUrl,
     this.dateOfBirth,
     this.weddingAnniversary,
     this.role = 'Member',
@@ -136,6 +147,45 @@ class LinkedMember {
       isActive: json['is_active'] as bool? ?? true,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  /// Displayable photo URL (presigned R2 URL or legacy HTTP URL).
+  String? get photoUrl =>
+      resolvedPhotoUrl ??
+      (photo != null && photo!.startsWith('http') ? photo : null);
+
+  LinkedMember copyWith({
+    String? id,
+    String? name,
+    String? mobile,
+    String? email,
+    String? photo,
+    String? resolvedPhotoUrl,
+    DateTime? dateOfBirth,
+    DateTime? weddingAnniversary,
+    String? role,
+    DateTime? joinDate,
+    String? notes,
+    bool? isActive,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return LinkedMember(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      mobile: mobile ?? this.mobile,
+      email: email ?? this.email,
+      photo: photo ?? this.photo,
+      resolvedPhotoUrl: resolvedPhotoUrl ?? this.resolvedPhotoUrl,
+      dateOfBirth: dateOfBirth ?? this.dateOfBirth,
+      weddingAnniversary: weddingAnniversary ?? this.weddingAnniversary,
+      role: role ?? this.role,
+      joinDate: joinDate ?? this.joinDate,
+      notes: notes ?? this.notes,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 

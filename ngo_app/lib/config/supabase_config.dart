@@ -66,6 +66,9 @@ class SupabaseConfig {
   static String memberPhotoPath(String memberId) =>
       'members/$memberId/profile.jpg';
 
+  static String userProfilePhotoPath(String userId) =>
+      'profiles/$userId/profile.jpg';
+
   static String newsClippingPath(String newsId) =>
       'news/$newsId/clipping.jpg';
 }

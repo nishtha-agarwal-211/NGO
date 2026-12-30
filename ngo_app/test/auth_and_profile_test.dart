@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ngo_app/config/router.dart';
+import 'package:ngo_app/config/supabase_config.dart';
 import 'package:ngo_app/models/enums.dart';
 import 'package:ngo_app/models/profile.dart';
 
@@ -69,6 +70,49 @@ void main() {
       expect(payload.containsKey('is_active'), isFalse);
       expect(payload.containsKey('notes'), isFalse);
       expect(payload.containsKey('join_date'), isFalse);
+    });
+
+    test('UserProfile and LinkedMember resolve R2 photo paths only via resolvedPhotoUrl', () {
+      final now = DateTime.utc(2026, 12, 30, 10, 0);
+      final profileWithR2 = UserProfile(
+        id: 'user-1',
+        photo: 'profiles/user-1/profile.jpg',
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(profileWithR2.photoUrl, isNull);
+      expect(
+        profileWithR2
+            .copyWith(resolvedPhotoUrl: 'https://r2.example.com/signed-p')
+            .photoUrl,
+        'https://r2.example.com/signed-p',
+      );
+
+      final memberWithR2 = LinkedMember(
+        id: 'mem-1',
+        name: 'Asha',
+        mobile: '9876543210',
+        photo: 'members/mem-1/profile.jpg',
+        joinDate: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+      expect(memberWithR2.photoUrl, isNull);
+      expect(
+        memberWithR2
+            .copyWith(resolvedPhotoUrl: 'https://r2.example.com/signed-m')
+            .photoUrl,
+        'https://r2.example.com/signed-m',
+      );
+
+      expect(
+        SupabaseConfig.userProfilePhotoPath('user-1'),
+        'profiles/user-1/profile.jpg',
+      );
+      expect(
+        SupabaseConfig.memberPhotoPath('mem-1'),
+        'members/mem-1/profile.jpg',
+      );
     });
   });
 
