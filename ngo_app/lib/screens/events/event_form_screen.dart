@@ -112,9 +112,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   Widget _buildForm(BuildContext context, Event? existing) {
     final projectsAsync = ref.watch(
-      projectListProvider(
-        const ProjectListParams(statusFilter: ProjectStatus.active),
-      ),
+      projectListProvider(const ProjectListParams()),
     );
 
     return Scaffold(

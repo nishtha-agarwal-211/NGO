@@ -122,7 +122,13 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
           SliverAppBar(
             expandedHeight: 170,
             pinned: true,
+            foregroundColor: Colors.white,
             flexibleSpace: FlexibleSpaceBar(
+              titlePadding: const EdgeInsetsDirectional.only(
+                start: 20,
+                end: 20,
+                bottom: 16,
+              ),
               title: Text(
                 widget.event.name != null && widget.event.name!.trim().isNotEmpty
                     ? widget.event.name!.trim()
@@ -139,39 +145,42 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                 decoration: const BoxDecoration(
                   gradient: AppTheme.primaryGradient,
                 ),
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const SizedBox(height: 16),
-                      Icon(
-                        widget.event.isUpcoming
-                            ? Icons.schedule
-                            : Icons.check_circle_outline,
-                        size: 38,
-                        color: Colors.white.withValues(alpha: 0.95),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SizedBox(height: 16),
+                        Icon(
+                          widget.event.isUpcoming
+                              ? Icons.schedule
+                              : Icons.check_circle_outline,
+                          size: 38,
+                          color: Colors.white.withValues(alpha: 0.95),
                         ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius:
-                              BorderRadius.circular(AppTheme.radiusMedium),
-                        ),
-                        child: Text(
-                          _dateFormat.format(widget.event.eventDate),
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusMedium),
+                          ),
+                          child: Text(
+                            _dateFormat.format(widget.event.eventDate),
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -423,17 +432,23 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
 
   Widget _infoRow(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: AppTheme.dynamicPrimary(context)),
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 18, color: AppTheme.dynamicPrimary(context)),
+          ),
           const SizedBox(width: 12),
           Text(
             label,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppTheme.dynamicTextSecondary(context),
+                ),
           ),
-          const Spacer(),
-          Flexible(
+          const SizedBox(width: 16),
+          Expanded(
             child: Text(
               value,
               textAlign: TextAlign.end,
@@ -468,7 +483,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
             context,
             'Volunteers',
             '${volunteers.length} (${totalHours.toStringAsFixed(totalHours == totalHours.roundToDouble() ? 0 : 1)}h)',
-            AppTheme.infoAccent,
+            AppTheme.dynamicInfoAccent(context),
           ),
         ),
         const SizedBox(width: 10),
@@ -477,7 +492,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
             context,
             'Donations',
             '₹${totalDonations.toStringAsFixed(0)}',
-            AppTheme.successColor,
+            AppTheme.dynamicTertiary(context),
           ),
         ),
         const SizedBox(width: 10),
@@ -486,7 +501,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
             context,
             'Expenses',
             '₹${totalExpenses.toStringAsFixed(0)}',
-            AppTheme.warningColor,
+            AppTheme.dynamicWarning(context),
           ),
         ),
       ],
@@ -861,7 +876,9 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
       ),
       child: Text(
         message,
-        style: Theme.of(context).textTheme.bodySmall,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: AppTheme.dynamicTextSecondary(context),
+            ),
       ),
     );
   }
