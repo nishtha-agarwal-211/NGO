@@ -28,6 +28,7 @@ class EventFormScreen extends ConsumerStatefulWidget {
 
 class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _locationController = TextEditingController();
   final _beneficiaryCountController = TextEditingController();
   final _notesController = TextEditingController();
@@ -47,6 +48,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     _locationController.dispose();
     _beneficiaryCountController.dispose();
     _notesController.dispose();
@@ -56,6 +58,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   void _loadEvent(Event event) {
     if (_isLoaded) return;
     _isLoaded = true;
+    _nameController.text = event.name ?? '';
     _locationController.text = event.location ?? '';
     _beneficiaryCountController.text =
         event.beneficiaryCount > 0 ? event.beneficiaryCount.toString() : '';
@@ -178,6 +181,18 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
               ),
             ),
             const SizedBox(height: 20),
+
+            // ─── Event Name (optional) ─────────────────────────
+            TextFormField(
+              controller: _nameController,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Event Name (optional)',
+                hintText: 'e.g., 4th Annual, 3rd Annual',
+                prefixIcon: Icon(Icons.event_note_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
 
             // ─── Date ──────────────────────────────────────────
             InkWell(
@@ -338,6 +353,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       final event = Event(
         id: existing?.id ?? '',
         projectId: _selectedProjectId!,
+        name: _nameController.text.trim().isEmpty
+            ? null
+            : _nameController.text.trim(),
         eventDate: _eventDate,
         location: _locationController.text.trim().isEmpty
             ? null

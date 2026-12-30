@@ -199,7 +199,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 weekendStyle: GoogleFonts.inter(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppTheme.errorColor,
+                  color: AppTheme.dynamicError(context),
                 ),
               ),
             ),
@@ -235,7 +235,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   decoration: BoxDecoration(
                     color: selectedEvents.isEmpty
                         ? AppTheme.dynamicTextHint(context).withValues(alpha: 0.15)
-                        : AppTheme.infoAccent.withValues(alpha: 0.15),
+                        : AppTheme.dynamicInfoAccent(context)
+                            .withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                   ),
                   child: Text(
@@ -245,7 +246,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                       fontWeight: FontWeight.w700,
                       color: selectedEvents.isEmpty
                           ? AppTheme.dynamicTextHint(context)
-                          : AppTheme.infoAccent,
+                          : AppTheme.dynamicInfoAccent(context),
                     ),
                   ),
                 ),
@@ -315,8 +316,14 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   Widget _buildEventTile(Event event) {
     final status = event.effectiveStatus;
     final statusColor = status == EventStatus.upcoming
-        ? AppTheme.primaryColor
-        : AppTheme.successColor;
+        ? AppTheme.dynamicPrimary(context)
+        : AppTheme.dynamicTertiary(context);
+    final hasName = event.name != null && event.name!.trim().isNotEmpty;
+    final titleText = hasName
+        ? (event.projectName != null && event.projectName!.isNotEmpty
+            ? '${event.projectName} — ${event.name!.trim()}'
+            : event.name!.trim())
+        : (event.projectName ?? event.displayTitle);
 
     return ScaleTapWrapper(
       onTap: () async {
@@ -348,7 +355,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    event.projectName ?? event.displayTitle,
+                    titleText,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -378,7 +385,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.infoAccent,
+                            color: AppTheme.dynamicInfoAccent(context),
                           ),
                         ),
                     ],
@@ -387,10 +394,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.volunteer_activism_outlined,
                           size: 13,
-                          color: AppTheme.successColor,
+                          color: AppTheme.dynamicTertiary(context),
                         ),
                         const SizedBox(width: 4),
                         Flexible(

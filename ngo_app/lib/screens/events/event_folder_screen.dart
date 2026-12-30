@@ -305,7 +305,11 @@ class _EventFolderBody extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Row(
                 children: [
-                  Icon(Icons.folder_outlined, size: 20, color: _headerColor),
+                  Icon(
+                    Icons.folder_outlined,
+                    size: 20,
+                    color: _sectionAccentColor(context),
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'Events',
@@ -321,7 +325,8 @@ class _EventFolderBody extends StatelessWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: _headerColor.withValues(alpha: 0.12),
+                            color: _sectionAccentColor(context)
+                                .withValues(alpha: 0.14),
                             borderRadius:
                                 BorderRadius.circular(AppTheme.radiusSmall),
                           ),
@@ -330,7 +335,7 @@ class _EventFolderBody extends StatelessWidget {
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: _headerColor,
+                              color: _sectionAccentColor(context),
                             ),
                           ),
                         ),
@@ -481,6 +486,17 @@ class _EventFolderBody extends StatelessWidget {
         return AppTheme.warningColor;
     }
   }
+
+  Color _sectionAccentColor(BuildContext context) {
+    switch (project.status) {
+      case ProjectStatus.active:
+        return AppTheme.dynamicStatusActive(context);
+      case ProjectStatus.completed:
+        return AppTheme.dynamicPrimary(context);
+      case ProjectStatus.paused:
+        return AppTheme.dynamicWarning(context);
+    }
+  }
 }
 
 class _MonthSection extends StatelessWidget {
@@ -540,6 +556,9 @@ class _DateFolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final dateFormat = DateFormat('EEE, MMM d, yyyy');
     final effectiveStatus = event.effectiveStatus;
+    final statusColor = _statusColor(context, effectiveStatus);
+    final infoColor = AppTheme.dynamicInfoAccent(context);
+    final hasEventName = event.name != null && event.name!.trim().isNotEmpty;
 
     return ScaleTapWrapper(
       onTap: onTap,
@@ -559,7 +578,7 @@ class _DateFolderTile extends StatelessWidget {
                 width: 52,
                 height: 56,
                 decoration: BoxDecoration(
-                  color: _statusColor(effectiveStatus).withValues(alpha: 0.12),
+                  color: statusColor.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
                 ),
                 child: Column(
@@ -570,7 +589,7 @@ class _DateFolderTile extends StatelessWidget {
                       style: GoogleFonts.inter(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: _statusColor(effectiveStatus),
+                        color: statusColor,
                         letterSpacing: 0.5,
                       ),
                     ),
@@ -579,7 +598,7 @@ class _DateFolderTile extends StatelessWidget {
                       style: GoogleFonts.inter(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
-                        color: _statusColor(effectiveStatus),
+                        color: statusColor,
                       ),
                     ),
                   ],
@@ -591,20 +610,33 @@ class _DateFolderTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      dateFormat.format(event.eventDate),
+                      hasEventName
+                          ? event.name!.trim()
+                          : dateFormat.format(event.eventDate),
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (hasEventName) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        dateFormat.format(event.eventDate),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppTheme.dynamicTextSecondary(context),
+                            ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     Row(
                       children: [
                         _infoChip(
                           context,
                           effectiveStatus.displayName,
-                          color: _statusColor(effectiveStatus),
+                          color: statusColor,
                           icon: _statusIcon(effectiveStatus),
                         ),
                         if (event.beneficiaryCount > 0) ...[
@@ -612,7 +644,7 @@ class _DateFolderTile extends StatelessWidget {
                           _infoChip(
                             context,
                             '${event.beneficiaryCount} served',
-                            color: AppTheme.infoAccent,
+                            color: infoColor,
                             icon: Icons.groups_outlined,
                           ),
                         ],
@@ -679,14 +711,14 @@ class _DateFolderTile extends StatelessWidget {
     );
   }
 
-  Color _statusColor(EventStatus status) {
+  Color _statusColor(BuildContext context, EventStatus status) {
     switch (status) {
       case EventStatus.upcoming:
-        return AppTheme.primaryColor;
+        return AppTheme.dynamicPrimary(context);
       case EventStatus.completed:
-        return AppTheme.successColor;
+        return AppTheme.dynamicTertiary(context);
       case EventStatus.cancelled:
-        return AppTheme.errorColor;
+        return AppTheme.dynamicError(context);
     }
   }
 

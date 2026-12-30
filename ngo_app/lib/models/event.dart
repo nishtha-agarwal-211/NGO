@@ -4,6 +4,7 @@ import 'enums.dart';
 class Event {
   final String id;
   final String projectId;
+  final String? name;
   final DateTime eventDate;
   final String? location;
   final int beneficiaryCount;
@@ -22,6 +23,7 @@ class Event {
   const Event({
     required this.id,
     required this.projectId,
+    this.name,
     required this.eventDate,
     this.location,
     this.beneficiaryCount = 0,
@@ -48,6 +50,7 @@ class Event {
     return Event(
       id: json['id'] as String,
       projectId: json['project_id'] as String,
+      name: json['name'] as String?,
       eventDate: DateTime.parse(json['event_date'] as String),
       location: json['location'] as String?,
       beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
@@ -104,6 +107,7 @@ class Event {
       id: json['id'] as String,
       projectId: json['project_id'] as String,
       projectName: json['project_name'] as String?,
+      name: json['name'] as String?,
       eventDate: parsedDate,
       location: json['location'] as String?,
       beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
@@ -116,6 +120,7 @@ class Event {
   Map<String, dynamic> toJson() {
     return {
       'project_id': projectId,
+      'name': name,
       'event_date': eventDate.toIso8601String().split('T').first,
       'location': location,
       'beneficiary_count': beneficiaryCount,
@@ -126,6 +131,7 @@ class Event {
   Event copyWith({
     String? id,
     String? projectId,
+    String? name,
     DateTime? eventDate,
     String? location,
     int? beneficiaryCount,
@@ -142,6 +148,7 @@ class Event {
     return Event(
       id: id ?? this.id,
       projectId: projectId ?? this.projectId,
+      name: name ?? this.name,
       eventDate: eventDate ?? this.eventDate,
       location: location ?? this.location,
       beneficiaryCount: beneficiaryCount ?? this.beneficiaryCount,
@@ -157,10 +164,16 @@ class Event {
     );
   }
 
-  /// Display title — uses project name + date.
-  String get displayTitle => projectName != null && projectName!.isNotEmpty
-      ? '$projectName — ${_formatDate(eventDate)}'
-      : 'Event on ${_formatDate(eventDate)}';
+  /// Display title — uses event name if set, otherwise project name + date.
+  String get displayTitle {
+    final trimmedName = name?.trim();
+    if (trimmedName != null && trimmedName.isNotEmpty) {
+      return trimmedName;
+    }
+    return projectName != null && projectName!.isNotEmpty
+        ? '$projectName — ${_formatDate(eventDate)}'
+        : 'Event on ${_formatDate(eventDate)}';
+  }
 
   String _formatDate(DateTime date) {
     const months = [

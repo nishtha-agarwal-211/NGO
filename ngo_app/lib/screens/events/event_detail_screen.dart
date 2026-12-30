@@ -124,7 +124,9 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
             pinned: true,
             flexibleSpace: FlexibleSpaceBar(
               title: Text(
-                widget.event.projectName ?? widget.event.displayTitle,
+                widget.event.name != null && widget.event.name!.trim().isNotEmpty
+                    ? widget.event.name!.trim()
+                    : (widget.event.projectName ?? widget.event.displayTitle),
                 style: GoogleFonts.inter(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -385,6 +387,12 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
       ),
       child: Column(
         children: [
+          if (widget.event.name != null && widget.event.name!.trim().isNotEmpty)
+            _infoRow(
+              Icons.event_note_outlined,
+              'Event Name',
+              widget.event.name!.trim(),
+            ),
           if (widget.event.projectName != null)
             _infoRow(
               Icons.folder_outlined,

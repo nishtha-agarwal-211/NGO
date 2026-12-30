@@ -279,6 +279,18 @@ void main() {
       expect(viewerEvent.projectName, 'Wednesday Food Drive');
       expect(viewerEvent.notes, isNull);
       expect(viewerEvent.beneficiaryCount, 120);
+
+      final namedEvent = Event.fromViewerJson({
+        'id': 'e2',
+        'project_id': 'p2',
+        'project_name': 'Annual Function',
+        'name': '4th Annual',
+        'event_date': '2026-12-30',
+        'beneficiary_count': 0,
+      });
+      expect(namedEvent.name, '4th Annual');
+      expect(namedEvent.displayTitle, '4th Annual');
+      expect(namedEvent.toJson()['name'], '4th Annual');
     });
 
     test('EventVolunteer, EventExpense, and EventSheet map PRD v2.0 columns', () {

@@ -63,7 +63,10 @@ class Donation {
       donorName: donorObj is Map ? donorObj['name'] as String? : null,
       projectName: projectObj is Map ? projectObj['name'] as String? : null,
       eventTitle: eventObj is Map
-          ? (eventObj['title'] ?? eventObj['location'] ?? eventObj['event_date'])
+          ? (eventObj['name'] ??
+                  eventObj['title'] ??
+                  eventObj['location'] ??
+                  eventObj['event_date'])
               as String?
           : null,
     );

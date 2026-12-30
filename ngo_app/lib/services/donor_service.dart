@@ -98,7 +98,7 @@ class DonorService {
   Future<List<Donation>> getDonorDonations(String donorId) async {
     final response = await _client
         .from(AppConstants.donationTable)
-        .select('*, project(name), event(event_date, location)')
+        .select('*, project(name), event(name, event_date, location)')
         .eq('donor_id', donorId)
         .isFilter('deleted_at', null)
         .order('donation_date', ascending: false);
@@ -127,7 +127,7 @@ class DonorService {
     final response = await _client
         .from(AppConstants.donationTable)
         .insert(donation.toJson())
-        .select('*, project(name), event(event_date, location)')
+        .select('*, project(name), event(name, event_date, location)')
         .single();
 
     return Donation.fromJson(response);

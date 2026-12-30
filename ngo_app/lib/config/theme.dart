@@ -64,6 +64,7 @@ class AppTheme {
   static const Color anniversaryColor = Color(0xFF9E4B6C);   // Muted Rose
   static const Color videoIndicatorColor = Color(0xFFCC0000); // Video Red
   static const Color statusActiveColor = Color(0xFF8B1A4A);  // Active Status
+  static const Color darkStatusActiveColor = Color(0xFFE582A7); // Active Status (Dark mode AA contrast)
   static const Color whatsappBrand = Color(0xFF25D366);      // WhatsApp Green
   static const Color textOnGradient = Colors.white;          // Text on dark gradients
 
@@ -336,6 +337,12 @@ class AppTheme {
 
   static Color dynamicWarning(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark ? darkWarningColor : warningColor;
+  }
+
+  static Color dynamicStatusActive(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? darkStatusActiveColor
+        : statusActiveColor;
   }
 
   static LinearGradient dynamicPrimaryGradient(BuildContext context) {

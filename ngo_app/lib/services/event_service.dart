@@ -247,7 +247,7 @@ class EventService {
   Future<List<Donation>> getEventDonations(String eventId) async {
     final response = await _client
         .from(AppConstants.donationTable)
-        .select('*, donor(name), project(name), event(event_date, location)')
+        .select('*, donor(name), project(name), event(name, event_date, location)')
         .eq('event_id', eventId)
         .isFilter('deleted_at', null)
         .order('created_at', ascending: false);
@@ -266,7 +266,7 @@ class EventService {
     final response = await _client
         .from(AppConstants.donationTable)
         .insert(payload)
-        .select('*, donor(name), project(name), event(event_date, location)')
+        .select('*, donor(name), project(name), event(name, event_date, location)')
         .single();
 
     return Donation.fromJson(response);
@@ -282,7 +282,7 @@ class EventService {
         .update({'show_donor_publicly': showPublicly})
         .eq('id', donationId)
         .isFilter('deleted_at', null)
-        .select('*, donor(name), project(name), event(event_date, location)')
+        .select('*, donor(name), project(name), event(name, event_date, location)')
         .single();
 
     return Donation.fromJson(response);

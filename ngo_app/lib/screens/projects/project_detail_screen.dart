@@ -304,7 +304,7 @@ class _ProjectDetailBody extends StatelessWidget {
               children: [
                 const SizedBox(height: 20),
                 if (isAdmin && project.isRecurring) ...[
-                  _buildSectionHeader('Recurrence'),
+                  _buildSectionHeader(context, 'Recurrence'),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -318,12 +318,13 @@ class _ProjectDetailBody extends StatelessWidget {
                           width: 44,
                           height: 44,
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                            color: AppTheme.dynamicPrimary(context)
+                                .withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.repeat,
-                            color: AppTheme.primaryColor,
+                            color: AppTheme.dynamicPrimary(context),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -349,7 +350,7 @@ class _ProjectDetailBody extends StatelessWidget {
                   ),
                   const SizedBox(height: 24),
                 ],
-                _buildSectionHeader('Events'),
+                _buildSectionHeader(context, 'Events'),
                 const SizedBox(height: 12),
                 _buildEventsList(context),
                 const SizedBox(height: 100),
@@ -361,13 +362,13 @@ class _ProjectDetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionHeader(String title) {
+  Widget _buildSectionHeader(BuildContext context, String title) {
     return Text(
       title,
       style: GoogleFonts.inter(
         fontSize: 16,
         fontWeight: FontWeight.w600,
-        color: AppTheme.textPrimary,
+        color: AppTheme.dynamicTextPrimary(context),
       ),
     );
   }
@@ -385,17 +386,17 @@ class _ProjectDetailBody extends StatelessWidget {
             ),
             child: Column(
               children: [
-                const Icon(
+                Icon(
                   Icons.event_busy_outlined,
                   size: 36,
-                  color: AppTheme.textHint,
+                  color: AppTheme.dynamicTextHint(context),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'No events yet',
                   style: GoogleFonts.inter(
                     fontSize: 14,
-                    color: AppTheme.textSecondary,
+                    color: AppTheme.dynamicTextSecondary(context),
                   ),
                 ),
               ],
@@ -406,6 +407,7 @@ class _ProjectDetailBody extends StatelessWidget {
         final dateFormat = DateFormat('EEE, MMM d, yyyy');
         return Column(
           children: events.map((event) {
+            final hasName = event.name != null && event.name!.trim().isNotEmpty;
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: InkWell(
@@ -424,8 +426,8 @@ class _ProjectDetailBody extends StatelessWidget {
                             ? Icons.schedule
                             : Icons.check_circle_outline,
                         color: event.isUpcoming
-                            ? AppTheme.primaryColor
-                            : AppTheme.successColor,
+                            ? AppTheme.dynamicPrimary(context)
+                            : AppTheme.dynamicTertiary(context),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -433,12 +435,19 @@ class _ProjectDetailBody extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              dateFormat.format(event.eventDate),
+                              hasName
+                                  ? event.name!.trim()
+                                  : dateFormat.format(event.eventDate),
                               style: GoogleFonts.inter(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14,
                               ),
                             ),
+                            if (hasName)
+                              Text(
+                                dateFormat.format(event.eventDate),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             if (event.location != null &&
                                 event.location!.isNotEmpty)
                               Text(
@@ -454,7 +463,7 @@ class _ProjectDetailBody extends StatelessWidget {
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.infoAccent,
+                            color: AppTheme.dynamicInfoAccent(context),
                           ),
                         ),
                       const SizedBox(width: 4),
