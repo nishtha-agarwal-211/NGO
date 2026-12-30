@@ -17,6 +17,9 @@ class EventService {
 
   // ─── Events CRUD ──────────────────────────────────────────────
 
+  static const String _adminEventSelect =
+      '*, project(name), donation(show_donor_publicly, deleted_at, donor(name, deleted_at))';
+
   /// Fetch all events (admin: `public.event`, viewer: `get_viewer_events()`).
   Future<List<Event>> getEvents({
     String? projectId,
@@ -45,7 +48,7 @@ class EventService {
 
     var query = _client
         .from(AppConstants.eventTable)
-        .select('*, project(name)')
+        .select(_adminEventSelect)
         .isFilter('deleted_at', null);
 
     if (projectId != null) {
@@ -77,7 +80,7 @@ class EventService {
 
     final response = await _client
         .from(AppConstants.eventTable)
-        .select('*, project(name)')
+        .select(_adminEventSelect)
         .eq('id', id)
         .isFilter('deleted_at', null)
         .maybeSingle();
@@ -141,7 +144,7 @@ class EventService {
 
     final response = await _client
         .from(AppConstants.eventTable)
-        .select('*, project(name)')
+        .select(_adminEventSelect)
         .gte('event_date', todayIstStr)
         .isFilter('deleted_at', null)
         .order('event_date', ascending: true)
@@ -263,6 +266,22 @@ class EventService {
     final response = await _client
         .from(AppConstants.donationTable)
         .insert(payload)
+        .select('*, donor(name), project(name), event(event_date, location)')
+        .single();
+
+    return Donation.fromJson(response);
+  }
+
+  /// Toggle whether a donation's donor name is publicly visible on the event/calendar (admin-only).
+  Future<Donation> setDonationPublicVisibility(
+    String donationId,
+    bool showPublicly,
+  ) async {
+    final response = await _client
+        .from(AppConstants.donationTable)
+        .update({'show_donor_publicly': showPublicly})
+        .eq('id', donationId)
+        .isFilter('deleted_at', null)
         .select('*, donor(name), project(name), event(event_date, location)')
         .single();
 

@@ -227,6 +227,18 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                         context.push('/events/${widget.event.id}/photos'),
                   ),
 
+                  // Approved public donor names (Permitted for both Admin and Viewer — names only, never amounts)
+                  if (widget.event.publicDonorNames.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    _buildSectionHeader(
+                      context,
+                      'Donors',
+                      Icons.volunteer_activism_outlined,
+                    ),
+                    const SizedBox(height: 8),
+                    _buildPublicDonorsCard(context),
+                  ],
+
                   // Admin-only sections below
                   if (widget.isAdmin) ...[
                     const SizedBox(height: 20),
@@ -657,6 +669,49 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
     );
   }
 
+  Widget _buildPublicDonorsCard(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: AppTheme.adaptiveCardDecoration(
+        context,
+        radius: AppTheme.radiusMedium,
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: widget.event.publicDonorNames.map((name) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppTheme.successColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.volunteer_activism,
+                  size: 14,
+                  color: AppTheme.successColor,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  name,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.dynamicTextPrimary(context),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildDonationsList(BuildContext context, List<Donation> donations) {
     if (donations.isEmpty) {
       return _emptyCard(context, 'No donations logged for this event');
@@ -671,18 +726,71 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
               color: AppTheme.successColor,
             ),
             title: Text(d.donorName ?? 'Donor'),
-            subtitle: Text(
-              '${d.donationType.displayName} · ${d.displayValue}',
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${d.donationType.displayName} · ${d.displayValue}'),
+                const SizedBox(height: 2),
+                Text(
+                  d.showDonorPublicly
+                      ? 'Name visible publicly'
+                      : 'Name hidden from viewers',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: d.showDonorPublicly
+                        ? AppTheme.successColor
+                        : AppTheme.dynamicTextHint(context),
+                  ),
+                ),
+              ],
             ),
-            trailing: IconButton(
-              icon: const Icon(
-                Icons.delete_outline,
-                color: AppTheme.errorColor,
-              ),
-              onPressed: () async {
-                await ref.read(eventServiceProvider).deleteDonation(d.id);
-                ref.invalidate(eventDonationsProvider(widget.event.id));
-              },
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    d.showDonorPublicly
+                        ? Icons.visibility
+                        : Icons.visibility_off_outlined,
+                    color: d.showDonorPublicly
+                        ? AppTheme.successColor
+                        : AppTheme.dynamicTextHint(context),
+                  ),
+                  tooltip: d.showDonorPublicly
+                      ? 'Hide donor name from viewers'
+                      : 'Approve donor name for public view',
+                  onPressed: () async {
+                    try {
+                      await ref
+                          .read(eventServiceProvider)
+                          .setDonationPublicVisibility(
+                            d.id,
+                            !d.showDonorPublicly,
+                          );
+                      ref.invalidate(eventDonationsProvider(widget.event.id));
+                      ref.invalidate(eventDetailProvider(widget.event.id));
+                      ref.invalidate(upcomingEventsProvider);
+                    } catch (e) {
+                      if (context.mounted) {
+                        ErrorUtils.showErrorSnackBar(context, e);
+                      }
+                    }
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: AppTheme.errorColor,
+                  ),
+                  onPressed: () async {
+                    await ref.read(eventServiceProvider).deleteDonation(d.id);
+                    ref.invalidate(eventDonationsProvider(widget.event.id));
+                    ref.invalidate(eventDetailProvider(widget.event.id));
+                    ref.invalidate(upcomingEventsProvider);
+                  },
+                ),
+              ],
             ),
           ),
         );
@@ -1056,6 +1164,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
     final amountController = TextEditingController();
     final descController = TextEditingController();
     DonationType type = DonationType.cash;
+    bool showDonorPublicly = false;
     final formKey = GlobalKey<FormState>();
 
     await showModalBottomSheet<void>(
@@ -1181,7 +1290,18 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                           ? 'Description is required'
                           : null,
                     ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show donor name publicly'),
+                    subtitle: const Text(
+                      'Only the donor name will be visible to everyone (amount stays private)',
+                    ),
+                    value: showDonorPublicly,
+                    onChanged: (val) =>
+                        setSheetState(() => showDonorPublicly = val),
+                  ),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
@@ -1242,6 +1362,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                                       : null,
                                   projectId: widget.event.projectId,
                                   eventId: widget.event.id,
+                                  showDonorPublicly: showDonorPublicly,
                                   createdAt: now,
                                   updatedAt: now,
                                 ),
@@ -1250,6 +1371,8 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                           ref.invalidate(
                             eventDonationsProvider(widget.event.id),
                           );
+                          ref.invalidate(eventDetailProvider(widget.event.id));
+                          ref.invalidate(upcomingEventsProvider);
                           if (ctx.mounted) Navigator.pop(ctx);
                         } catch (e) {
                           if (mounted) ErrorUtils.showErrorSnackBar(context, e);

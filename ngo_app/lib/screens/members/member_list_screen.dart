@@ -30,6 +30,7 @@ class MemberListScreen extends ConsumerStatefulWidget {
 class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   final _searchController = TextEditingController();
   MemberRole? _roleFilter;
+  bool? _activeFilter = true;
   bool _showSearch = false;
   String _searchQuery = '';
 
@@ -45,7 +46,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   MemberListParams _currentParams(bool isAdmin) => MemberListParams(
         searchQuery: _searchQuery.isEmpty ? null : _searchQuery,
         roleFilter: _roleFilter,
-        isActive: true,
+        isActive: isAdmin ? _activeFilter : true,
         isAdmin: isAdmin,
       );
 
@@ -73,16 +74,17 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     ref.invalidate(memberListProvider);
   }
 
+  void _setActiveFilter(bool? isActive) {
+    setState(() => _activeFilter = isActive);
+    ref.invalidate(memberListProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAdmin = ref.watch(isAdminProvider).value ?? false;
     final memberListAsync = ref.watch(memberListProvider(_currentParams(isAdmin)));
-    final birthdaysAsync = isAdmin
-        ? ref.watch(upcomingBirthdaysProvider)
-        : const AsyncValue<List<Member>>.data([]);
-    final anniversariesAsync = isAdmin
-        ? ref.watch(upcomingAnniversariesProvider)
-        : const AsyncValue<List<Member>>.data([]);
+    final birthdaysAsync = ref.watch(upcomingBirthdaysProvider);
+    final anniversariesAsync = ref.watch(upcomingAnniversariesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -168,15 +170,22 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
           ),
         ],
       ),
-      body: memberListAsync.when(
-        data: (members) => _buildMemberList(
-          members,
-          isAdmin: isAdmin,
-          birthdays: birthdaysAsync.value ?? const [],
-          anniversaries: anniversariesAsync.value ?? const [],
-        ),
-        loading: () => _buildLoadingState(),
-        error: (error, _) => _buildErrorState(error),
+      body: Column(
+        children: [
+          if (isAdmin) _buildStatusFilterBar(),
+          Expanded(
+            child: memberListAsync.when(
+              data: (members) => _buildMemberList(
+                members,
+                isAdmin: isAdmin,
+                birthdays: birthdaysAsync.value ?? const [],
+                anniversaries: anniversariesAsync.value ?? const [],
+              ),
+              loading: () => _buildLoadingState(),
+              error: (error, _) => _buildErrorState(error),
+            ),
+          ),
+        ],
       ),
       floatingActionButton: isAdmin
           ? FloatingActionButton.extended(
@@ -185,6 +194,31 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
               label: const Text('Add Member'),
             )
           : null,
+    );
+  }
+
+  Widget _buildStatusFilterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Row(
+        children: [
+          _statusChip('Active', true),
+          const SizedBox(width: 8),
+          _statusChip('Inactive', false),
+          const SizedBox(width: 8),
+          _statusChip('All', null),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusChip(String label, bool? value) {
+    final selected = _activeFilter == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => _setActiveFilter(value),
+      visualDensity: VisualDensity.compact,
     );
   }
 
@@ -198,7 +232,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       return _buildEmptyState(isAdmin: isAdmin);
     }
 
-    final showCelebrations = isAdmin &&
+    final showCelebrations = _activeFilter != false &&
         _searchQuery.isEmpty &&
         _roleFilter == null &&
         (birthdays.isNotEmpty || anniversaries.isNotEmpty);
@@ -206,10 +240,8 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(memberListProvider);
-        if (isAdmin) {
-          ref.invalidate(upcomingBirthdaysProvider);
-          ref.invalidate(upcomingAnniversariesProvider);
-        }
+        ref.invalidate(upcomingBirthdaysProvider);
+        ref.invalidate(upcomingAnniversariesProvider);
       },
       child: ListView.builder(
         padding: const EdgeInsets.only(
@@ -243,7 +275,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
           return _MemberCard(
             member: member,
             isAdmin: isAdmin,
-            onTap: isAdmin ? () => context.push('/members/${member.id}') : null,
+            onTap: () => context.push('/members/${member.id}'),
           );
         },
       ),
@@ -322,7 +354,9 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   }
 
   Widget _buildEmptyState({bool isAdmin = false}) {
-    final hasFilter = _searchQuery.isNotEmpty || _roleFilter != null;
+    final hasFilter = _searchQuery.isNotEmpty ||
+        _roleFilter != null ||
+        (isAdmin && _activeFilter != true);
     final primary = Theme.of(context).colorScheme.primary;
 
     return Center(
@@ -576,10 +610,32 @@ class _MemberCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (!member.isActive) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.errorColor.withValues(alpha: 0.12),
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusSmall),
+                            ),
+                            child: Text(
+                              'Inactive',
+                              style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.errorColor,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         _buildRoleBadge(context),
                       ],
                     ),
-                    if (isAdmin) ...[
+                    if (member.mobile.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Row(
                         children: [
@@ -598,26 +654,24 @@ class _MemberCard extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (_hasBirthdayBadge || _hasAnniversaryBadge) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            if (_hasBirthdayBadge) _buildBirthdayBadge(),
-                            if (_hasBirthdayBadge && _hasAnniversaryBadge)
-                              const SizedBox(width: 6),
-                            if (_hasAnniversaryBadge) _buildAnniversaryBadge(),
-                          ],
-                        ),
-                      ],
+                    ],
+                    if (_hasBirthdayBadge || _hasAnniversaryBadge) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          if (_hasBirthdayBadge) _buildBirthdayBadge(),
+                          if (_hasBirthdayBadge && _hasAnniversaryBadge)
+                            const SizedBox(width: 6),
+                          if (_hasAnniversaryBadge) _buildAnniversaryBadge(),
+                        ],
+                      ),
                     ],
                   ],
                 ),
               ),
-              if (isAdmin) ...[
-                const SizedBox(width: 8),
-                // Quick actions (haptic safe)
-                _buildQuickActions(context),
-              ],
+              const SizedBox(width: 8),
+              // Quick actions (haptic safe)
+              _buildQuickActions(context),
             ],
           ),
         ),

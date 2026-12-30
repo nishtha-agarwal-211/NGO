@@ -17,6 +17,7 @@ class Event {
   final int? photoCount;
   final int? volunteerCount;
   final int? donationCount;
+  final List<String> publicDonorNames;
 
   const Event({
     required this.id,
@@ -32,14 +33,17 @@ class Event {
     this.photoCount,
     this.volunteerCount,
     this.donationCount,
+    this.publicDonorNames = const [],
   });
 
-  /// Parses an admin `public.event` row (with optional `project(name)` join).
+  /// Parses an admin `public.event` row (with optional `project(name)` and `donation(...)` joins).
   factory Event.fromJson(Map<String, dynamic> json) {
     final projectJoin = json['project'];
     final joinedProjectName = projectJoin is Map<String, dynamic>
         ? projectJoin['name'] as String?
         : json['project_name'] as String?;
+
+    final publicDonors = _extractPublicDonorNames(json);
 
     return Event(
       id: json['id'] as String,
@@ -58,12 +62,44 @@ class Event {
           ? DateTime.parse(json['deleted_at'] as String)
           : null,
       projectName: joinedProjectName,
+      publicDonorNames: publicDonors,
     );
+  }
+
+  static List<String> _extractPublicDonorNames(Map<String, dynamic> json) {
+    final direct = json['public_donor_names'];
+    if (direct is List) {
+      return direct.whereType<String>().where((n) => n.trim().isNotEmpty).toList();
+    }
+    final donations = json['donation'];
+    if (donations is! List) return const [];
+    final names = <String>{};
+    for (final item in donations) {
+      if (item is! Map<String, dynamic>) continue;
+      if (item['deleted_at'] != null) continue;
+      if (item['show_donor_publicly'] != true) continue;
+      final donor = item['donor'];
+      if (donor is! Map<String, dynamic>) continue;
+      if (donor['deleted_at'] != null) continue;
+      final name = donor['name'] as String?;
+      if (name != null && name.trim().isNotEmpty) {
+        names.add(name.trim());
+      }
+    }
+    final sorted = names.toList()..sort();
+    return sorted;
   }
 
   /// Parses a row from `get_viewer_events()` RPC (F03 viewer projection).
   factory Event.fromViewerJson(Map<String, dynamic> json) {
     final parsedDate = DateTime.parse(json['event_date'] as String);
+    final rawDonors = json['public_donor_names'];
+    final publicDonors = rawDonors is List
+        ? rawDonors
+            .whereType<String>()
+            .where((n) => n.trim().isNotEmpty)
+            .toList()
+        : const <String>[];
     return Event(
       id: json['id'] as String,
       projectId: json['project_id'] as String,
@@ -71,6 +107,7 @@ class Event {
       eventDate: parsedDate,
       location: json['location'] as String?,
       beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
+      publicDonorNames: publicDonors,
       createdAt: parsedDate,
       updatedAt: parsedDate,
     );
@@ -100,6 +137,7 @@ class Event {
     int? photoCount,
     int? volunteerCount,
     int? donationCount,
+    List<String>? publicDonorNames,
   }) {
     return Event(
       id: id ?? this.id,
@@ -115,6 +153,7 @@ class Event {
       photoCount: photoCount ?? this.photoCount,
       volunteerCount: volunteerCount ?? this.volunteerCount,
       donationCount: donationCount ?? this.donationCount,
+      publicDonorNames: publicDonorNames ?? this.publicDonorNames,
     );
   }
 

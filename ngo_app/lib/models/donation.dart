@@ -10,6 +10,7 @@ class Donation {
   final double? amount;
   final String? itemDescription;
   final DateTime donationDate;
+  final bool showDonorPublicly;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -28,6 +29,7 @@ class Donation {
     this.amount,
     this.itemDescription,
     required this.donationDate,
+    this.showDonorPublicly = false,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -52,6 +54,7 @@ class Donation {
       amount: (json['amount'] as num?)?.toDouble(),
       itemDescription: (json['description'] ?? json['item_description']) as String?,
       donationDate: DateTime.parse(json['donation_date'] as String),
+      showDonorPublicly: json['show_donor_publicly'] as bool? ?? false,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
       deletedAt: json['deleted_at'] != null
@@ -75,6 +78,7 @@ class Donation {
       'amount': amount,
       'description': itemDescription,
       'donation_date': donationDate.toIso8601String().split('T').first,
+      'show_donor_publicly': showDonorPublicly,
     };
   }
 
@@ -87,6 +91,7 @@ class Donation {
     double? amount,
     String? itemDescription,
     DateTime? donationDate,
+    bool? showDonorPublicly,
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? deletedAt,
@@ -103,6 +108,7 @@ class Donation {
       amount: amount ?? this.amount,
       itemDescription: itemDescription ?? this.itemDescription,
       donationDate: donationDate ?? this.donationDate,
+      showDonorPublicly: showDonorPublicly ?? this.showDonorPublicly,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,

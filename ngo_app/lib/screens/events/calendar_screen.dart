@@ -99,7 +99,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             IconButton(
               icon: const Icon(Icons.add),
               tooltip: 'Add Event',
-              onPressed: () => context.push('/events/add'),
+              onPressed: () async {
+                await context.push('/events/add');
+                if (mounted) _loadEvents();
+              },
             ),
         ],
       ),
@@ -316,7 +319,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         : AppTheme.successColor;
 
     return ScaleTapWrapper(
-      onTap: () => context.push('/events/${event.id}'),
+      onTap: () async {
+        await context.push('/events/${event.id}');
+        if (mounted) _loadEvents();
+      },
       pressedScale: 0.98,
       enableHaptics: false,
       child: Container(
@@ -377,6 +383,30 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         ),
                     ],
                   ),
+                  if (event.publicDonorNames.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.volunteer_activism_outlined,
+                          size: 13,
+                          color: AppTheme.successColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Donors: ${event.publicDonorNames.join(', ')}',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppTheme.dynamicTextSecondary(context),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

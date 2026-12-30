@@ -135,6 +135,14 @@ class MemberService {
         .eq('id', id);
   }
 
+  /// Reactivate a member by setting `is_active = true`.
+  Future<void> activateMember(String id) async {
+    await _client
+        .from(AppConstants.memberTable)
+        .update({'is_active': true})
+        .eq('id', id);
+  }
+
   /// Soft-delete a member by setting `deleted_at`.
   Future<void> deleteMember(String id) async {
     await _client

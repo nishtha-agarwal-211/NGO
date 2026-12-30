@@ -88,10 +88,8 @@ class DashboardScreen extends ConsumerWidget {
           ref.invalidate(dashboardStatsProvider);
           ref.invalidate(upcomingEventsProvider);
           ref.invalidate(recentNewsProvider);
-          if (isAdmin) {
-            ref.invalidate(upcomingBirthdaysProvider);
-            ref.invalidate(upcomingAnniversariesProvider);
-          }
+          ref.invalidate(upcomingBirthdaysProvider);
+          ref.invalidate(upcomingAnniversariesProvider);
         },
         child: ListView(
           padding: const EdgeInsets.only(bottom: AppTheme.spacingXXL),
@@ -112,17 +110,15 @@ class DashboardScreen extends ConsumerWidget {
             _UpcomingEventsSection(),
             const SizedBox(height: AppTheme.spacingLG),
 
-            // 7-Day Celebrations (Admin-only)
-            if (isAdmin) ...[
-              _SectionHeader(
-                title: '7-Day Celebrations',
-                icon: Icons.celebration_outlined,
-                actionLabel: 'All Members',
-                onAction: () => context.go(AppRoutes.members),
-              ),
-              _UpcomingCelebrationsSection(),
-              const SizedBox(height: AppTheme.spacingLG),
-            ],
+            // 7-Day Celebrations (visible to all signed-in users)
+            _SectionHeader(
+              title: '7-Day Celebrations',
+              icon: Icons.celebration_outlined,
+              actionLabel: 'All Members',
+              onAction: () => context.go(AppRoutes.members),
+            ),
+            _UpcomingCelebrationsSection(),
+            const SizedBox(height: AppTheme.spacingLG),
 
             // Recent Press
             _SectionHeader(
@@ -202,21 +198,21 @@ class _StatsGrid extends ConsumerWidget {
                 ],
               ],
             ),
-            if (isAdmin) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Celebrations',
-                      subtitle: 'Next 7 Days',
-                      icon: Icons.cake_outlined,
-                      color: AppTheme.dynamicSecondary(context),
-                      value: stats.totalCelebrationsCount,
-                      onTap: () => context.go(AppRoutes.members),
-                      compact: true,
-                    ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _StatCard(
+                    title: 'Celebrations',
+                    subtitle: 'Next 7 Days',
+                    icon: Icons.cake_outlined,
+                    color: AppTheme.dynamicSecondary(context),
+                    value: stats.totalCelebrationsCount,
+                    onTap: () => context.go(AppRoutes.members),
+                    compact: true,
                   ),
+                ),
+                if (isAdmin) ...[
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
@@ -225,8 +221,8 @@ class _StatsGrid extends ConsumerWidget {
                     ),
                   ),
                 ],
-              ),
-            ],
+              ],
+            ),
           ],
         ),
         loading: () => Column(

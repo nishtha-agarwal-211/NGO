@@ -27,41 +27,6 @@ class MemberDetailScreen extends ConsumerWidget {
     final isAdminAsync = ref.watch(isAdminProvider);
     final isAdmin = isAdminAsync.value ?? false;
 
-    if (isAdminAsync.hasValue && !isAdmin) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Member Details')),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.lock_outline,
-                    size: 56, color: AppTheme.dynamicTextHint(context)),
-                const SizedBox(height: 16),
-                Text(
-                  'Admin Access Required',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Member contact details, personal dates, and notes are only visible to admins.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: () => context.pop(),
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Text('Go Back'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
     final memberAsync = ref.watch(memberDetailProvider(memberId));
 
     return Scaffold(
@@ -74,6 +39,7 @@ class MemberDetailScreen extends ConsumerWidget {
             member: member,
             isAdmin: isAdmin,
             onDelete: () => _deleteMember(context, ref, member),
+            onActivate: () => _activateMember(context, ref, member),
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -135,6 +101,25 @@ class MemberDetailScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _activateMember(BuildContext context, WidgetRef ref, Member member) async {
+    try {
+      await ref.read(memberServiceProvider).activateMember(member.id);
+      ref.invalidate(memberDetailProvider(member.id));
+      ref.invalidate(memberListProvider);
+      ref.invalidate(upcomingBirthdaysProvider);
+      ref.invalidate(upcomingAnniversariesProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${member.name} is now active')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ErrorUtils.showErrorSnackBar(context, e);
+      }
+    }
+  }
+
   Future<void> _deleteMember(BuildContext context, WidgetRef ref, Member member) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -178,11 +163,13 @@ class _MemberDetailBody extends StatelessWidget {
   final Member member;
   final bool isAdmin;
   final VoidCallback onDelete;
+  final VoidCallback onActivate;
 
   const _MemberDetailBody({
     required this.member,
     required this.isAdmin,
     required this.onDelete,
+    required this.onActivate,
   });
 
   @override
@@ -251,8 +238,8 @@ class _MemberDetailBody extends StatelessWidget {
                 ]),
                 const SizedBox(height: 24),
 
-                // Notes
-                if (member.notes != null && member.notes!.isNotEmpty) ...[
+                // Notes (admin-only)
+                if (isAdmin && member.notes != null && member.notes!.isNotEmpty) ...[
                   _buildSectionHeader(context, 'Notes'),
                   const SizedBox(height: 12),
                   _buildNotesCard(context),
@@ -289,18 +276,31 @@ class _MemberDetailBody extends StatelessWidget {
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'deactivate') onDelete();
+              if (value == 'activate') onActivate();
             },
             itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'deactivate',
-                child: Row(
-                  children: [
-                    Icon(Icons.person_off_outlined, color: AppTheme.errorColor, size: 20),
-                    SizedBox(width: 8),
-                    Text('Deactivate', style: TextStyle(color: AppTheme.errorColor)),
-                  ],
+              if (member.isActive)
+                const PopupMenuItem(
+                  value: 'deactivate',
+                  child: Row(
+                    children: [
+                      Icon(Icons.person_off_outlined, color: AppTheme.errorColor, size: 20),
+                      SizedBox(width: 8),
+                      Text('Deactivate', style: TextStyle(color: AppTheme.errorColor)),
+                    ],
+                  ),
+                )
+              else
+                const PopupMenuItem(
+                  value: 'activate',
+                  child: Row(
+                    children: [
+                      Icon(Icons.person_add_alt_1_outlined, color: AppTheme.successColor, size: 20),
+                      SizedBox(width: 8),
+                      Text('Activate', style: TextStyle(color: AppTheme.successColor)),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ],
@@ -652,6 +652,18 @@ class _MemberDetailBody extends StatelessWidget {
               color: member.isActive ? AppTheme.successColor : AppTheme.errorColor,
             ),
           ),
+          if (!member.isActive && isAdmin) ...[
+            const Spacer(),
+            TextButton.icon(
+              onPressed: onActivate,
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              label: const Text('Activate'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppTheme.successColor,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ],
         ],
       ),
     );

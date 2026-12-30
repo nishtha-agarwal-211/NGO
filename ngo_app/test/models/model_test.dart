@@ -415,5 +415,73 @@ void main() {
       expect(viewerStats.thisMonthDonationTotal, isNull);
       expect(viewerStats.totalCelebrationsCount, 0);
     });
+
+    test('Donation.showDonorPublicly defaults to false and serializes cleanly', () {
+      final now = DateTime.now();
+      final d1 = Donation.fromJson({
+        'id': 'don-1',
+        'donor_id': 'donor-1',
+        'type': 'cash',
+        'amount': 5000,
+        'donation_date': '2026-12-30',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+      expect(d1.showDonorPublicly, isFalse);
+      expect(d1.toJson()['show_donor_publicly'], isFalse);
+
+      final d2 = d1.copyWith(showDonorPublicly: true);
+      expect(d2.showDonorPublicly, isTrue);
+      expect(d2.toJson()['show_donor_publicly'], isTrue);
+    });
+
+    test('Event extracts approved publicDonorNames for admin and viewer', () {
+      final viewerEvent = Event.fromViewerJson({
+        'id': 'ev-1',
+        'project_id': 'proj-1',
+        'project_name': 'Food Drive',
+        'event_date': '2026-12-30',
+        'location': 'Community Hall',
+        'beneficiary_count': 50,
+        'public_donor_names': ['Aarav', 'Meera'],
+      });
+      expect(viewerEvent.publicDonorNames, ['Aarav', 'Meera']);
+
+      final adminEvent = Event.fromJson({
+        'id': 'ev-1',
+        'project_id': 'proj-1',
+        'event_date': '2026-12-30',
+        'beneficiary_count': 50,
+        'project': {'name': 'Food Drive'},
+        'donation': [
+          {
+            'show_donor_publicly': true,
+            'deleted_at': null,
+            'donor': {'name': 'Zoya', 'deleted_at': null},
+          },
+          {
+            'show_donor_publicly': false,
+            'deleted_at': null,
+            'donor': {'name': 'Private Donor', 'deleted_at': null},
+          },
+          {
+            'show_donor_publicly': true,
+            'deleted_at': '2026-12-30T10:00:00Z',
+            'donor': {'name': 'Deleted Donation', 'deleted_at': null},
+          },
+          {
+            'show_donor_publicly': true,
+            'deleted_at': null,
+            'donor': {'name': 'Aarav', 'deleted_at': null},
+          },
+          {
+            'show_donor_publicly': true,
+            'deleted_at': null,
+            'donor': {'name': 'Aarav', 'deleted_at': null},
+          },
+        ],
+      });
+      expect(adminEvent.publicDonorNames, ['Aarav', 'Zoya']);
+    });
   });
 }
