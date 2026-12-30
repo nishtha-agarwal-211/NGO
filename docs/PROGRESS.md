@@ -2,6 +2,17 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Move event videos to manual Google Drive links
+- Completed: Updated `AI_CONTEXT.md`, `README.md`, `NGO_Manager_PRD_updated.md`, `docs/DECISIONS.md` (`D03`, `D07`), `docs/REQUIREMENTS.md`, `docs/TECH_STACK.md`, `docs/ARCHITECTURE.md`, `docs/BEST_PRACTICES.md`, `docs/ROADMAP.md`, and `docs/PROGRESS.md` so event videos are attached manually as Google Drive links instead of being compressed and uploaded to Cloudflare R2.
+- Key changes captured:
+  - Added decision `D07`: admin attaches Google Drive video links in `media` (`external_url`), opened by signed-in viewers via `url_launcher`.
+  - Removed client-side video compression (`720p / 60s / 25 MB` limits and TBD video package); Cloudflare R2 now stores only compressed event photos, thumbnails, and press clippings.
+- Evidence: All 10 documentation files updated consistently; no application code (`ngo_app/`, `supabase/`) modified.
+- Still untested: Application code (`ngo_app/`) and SQL migrations (`supabase/`) remain to be implemented per `docs/ROADMAP.md`.
+- Blocker: None.
+- Next action: Begin Step 1 of `docs/ROADMAP.md` (versioned SQL migrations and RLS policies in `supabase/`).
+- Related decisions: D03, D07
+
 ## 2026-12-29 — Align all documentation with PRD v2.0
 - Completed: Updated `README.md` and created `AI_CONTEXT.md`, `AGENTS.md`, `docs/REQUIREMENTS.md`, `docs/ROADMAP.md`, `docs/TECH_STACK.md`, `docs/ARCHITECTURE.md`, `docs/BEST_PRACTICES.md`, `docs/DECISIONS.md`, and `docs/PROGRESS.md` to reflect **NGO Manager PRD v2.0** ([NGO_Manager_PRD_updated.md](../NGO_Manager_PRD_updated.md), 29 December 2026). Kept [NGO_App_PRD.md](../NGO_App_PRD.md), `ngo_app/`, and `supabase/` untouched as requested.
 - Key changes captured:

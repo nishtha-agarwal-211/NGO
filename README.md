@@ -24,7 +24,7 @@ Planned v1.0 capabilities:
 - **Members & celebrations (`F01`):** Member directory with search, CSV export, and 7-day birthday/anniversary outreach (India time) via WhatsApp, SMS, and call shortcuts. Viewers see only active members' name, photo, and NGO role.
 - **Donors & donations (`F02`):** Admin-only donor ledger with unique mobile enforcement, event-linked donor creation/linking, CSV export, and WhatsApp donation receipts.
 - **Projects & events (`F03`):** Recurring drives (such as Wednesday food drives) and ongoing campaigns with volunteer hours, beneficiary counts, donations, expenses, notes, admin-only donor spreadsheet links, and upcoming calendar. Viewers see project name, date, location, and beneficiary count.
-- **Event photos & videos (`F04`):** Client-side compression (photos ~1600 px longest side; videos 720p up to 60s / 25 MB after compression) and gallery thumbnails uploaded to private **Cloudflare R2** storage via Supabase Edge Functions.
+- **Event photos & videos (`F04`):** Client-side photo compression (~1600 px longest side) and gallery thumbnails uploaded to private **Cloudflare R2** storage via Supabase Edge Functions; event videos attached manually as **Google Drive** links.
 - **Press archive (`F05`):** Sign-in-required archive of articles, newspaper clippings, and YouTube/Vimeo links searchable and filterable by type and year (~20–25 initial items entered manually).
 - **Dashboard & own profile (`F06`, `F07`):** Live summary metrics with retryable error states, plus user self-service profile editing (and linked member personal details when linked by admin, enforced in PostgreSQL).
 

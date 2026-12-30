@@ -25,9 +25,9 @@ Source: [NGO_Manager_PRD_updated.md](../NGO_Manager_PRD_updated.md) (Version 2.0
   - *Viewer access:* Project name, event date, location, and beneficiary count. Donations, expenses, internal notes, and volunteer hours are admin-only.
   - *Donor sheet link:* The admin can save a spreadsheet link on an event and open it from the event screen. Viewers cannot see it. The app does not read or import the sheet.
 
-- **F04 (Event photos and videos):** Capture or upload media from an event; view galleries, play videos, and delete several items at once. Compress before upload: photos to about 1600 px on the longest side, videos to 720p (limited to 60 seconds and 25 MB after compression). Create thumbnails for galleries.
-  - *Acceptance:* Each item is linked to its event, oversized files are rejected with a clear message, and a failed upload can be retried without leaving a broken record.
-  - *Viewer access:* View and play event media. Upload and delete are admin-only.
+- **F04 (Event photos and videos):** Capture or upload photos from an event, attach one or more Google Drive links (individual videos or a Drive folder) with an optional title/label, view galleries, open/play videos, and delete several items at once. Compress photos before upload to about 1600 px on the longest side and create thumbnails for photo galleries; videos are linked manually via Google Drive URLs (no client-side video compression or storage limits).
+  - *Acceptance:* Each photo or video link is linked to its event, invalid/oversized photo files or invalid video links are rejected with a clear message, and a failed upload/save can be retried without leaving a broken record.
+  - *Viewer access:* View event photos and open linked event videos. Upload, attach links, and delete are admin-only.
 
 - **F05 (Press archive — sign-in required):** Admin adds articles, newspaper clippings, and YouTube or Vimeo links (title, source, published date, type, link or image, optional project). Viewers can search and filter by type and year. About 20 to 25 existing items will be entered manually.
   - *Acceptance:* Signed-in viewers can read items but cannot create, change, or delete them. People who are not signed in see only the sign-in screen.
@@ -54,4 +54,4 @@ Source: [NGO_Manager_PRD_updated.md](../NGO_Manager_PRD_updated.md) (Version 2.0
   - *v3.0:* Online payments, beneficiary case files, PDF/Excel audit reports.
 
 ## Open questions
-None — all v1.0 and v2.0 open questions are resolved (single NGO only, event donor Google Spreadsheets linked via `event_sheet` with no legacy import, worst-case 100 photos + 4 videos/month, R2 activation card confirmed, and no link previews needed for v2.0 shareable news links).
+None — all v1.0 and v2.0 open questions are resolved (single NGO only, event donor Google Spreadsheets linked via `event_sheet` with no legacy import, worst-case 100 photos/month in R2 with videos attached via Google Drive links, R2 activation card confirmed, and no link previews needed for v2.0 shareable news links).

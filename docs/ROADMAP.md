@@ -3,9 +3,9 @@
 ## Foundation
 - [x] Draft PRD v2.0 (29 December 2026) defining users, v1.0 features (`F01`–`F07`), tech stack, and data model ([NGO_Manager_PRD_updated.md](../NGO_Manager_PRD_updated.md)).
 - [x] Align project documentation (`README.md`, `AI_CONTEXT.md`, `AGENTS.md`, `docs/*.md`) with PRD v2.0.
-- [x] Resolve v1.0 open questions (single NGO only; event Google Sheet links only via `F03`; worst-case 100 photos + 4 videos/month; R2 activation card confirmed).
+- [x] Resolve v1.0 open questions (single NGO only; event Google Sheet links only via `F03`; worst-case 100 photos/month in R2 with videos via Google Drive links; R2 activation card confirmed).
 - [x] Resolve v2.0 open question (no link previews needed for shareable news links).
-- [ ] Review and commit updated project documentation.
+- [x] Review and commit updated project documentation.
 
 ## First release (v1.0 — Build order from PRD v2.0)
 Note: `ngo_app/` and `supabase/` currently contain an earlier codebase that will be updated/replaced to match PRD v2.0.
@@ -14,7 +14,7 @@ Note: `ngo_app/` and `supabase/` currently contain an earlier codebase that will
 2. **Sign-up, sign-in, and roles:** Implement mandatory email/password and Google sign-in via Supabase Auth, defaulting new accounts to `viewer`, plus own-profile editing (`F07`) and admin-controlled role/member linking.
 3. **Members and donors (`F01`, `F02`):** Implement member directory, 7-day India-time celebrations with WhatsApp/SMS/call shortcuts, CSV exports, and admin-only donor/donation ledger with unique mobile enforcement and WhatsApp receipts.
 4. **Projects and events (`F03`):** Implement recurring drives, ongoing campaigns, event logging (volunteers, hours, beneficiaries, donations, expenses, notes), calendar view, and form-preserving Retry on save failure.
-5. **Media upload to R2 (`F04`):** Implement client-side compression (`flutter_image_compress` ~1600 px; 720p / 60s / 25 MB video limits), thumbnail generation, Supabase Edge Function temporary upload/read links, Cloudflare R2 upload, and batch delete.
+5. **Media upload to R2 & video links (`F04`):** Implement client-side photo compression (`flutter_image_compress` ~1600 px), thumbnail generation, Supabase Edge Function temporary upload/read links, Cloudflare R2 photo upload, manual Google Drive video link attachment, and batch delete.
 6. **Press archive and dashboard (`F05`, `F06`):** Implement sign-in-gated press archive (articles, clippings, YouTube/Vimeo embeds, manual entry of ~20–25 items, type/year filters) and dashboard summary metrics with Retry error states.
 7. **Testing, backup check, and release:** Verify RLS/database restrictions, compression/validation, loading/empty/error states, light/dark themes, and weekly database backup + restore procedure before releasing Android and web builds.
 

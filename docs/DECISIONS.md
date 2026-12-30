@@ -18,14 +18,14 @@
 - Consequences: Supabase Free pauses inactive projects and lacks automatic backups, so weekly manual DB exports + restore tests are required (or upgrade to Pro if needed).
 - Revisit when: Project pausing, backup needs, or usage limits require upgrading to Supabase Pro.
 
-## D03 — Use Cloudflare R2 for private media storage via Edge Function temporary links
+## D03 — Use Cloudflare R2 for private photo & press clipping storage via Edge Function temporary links
 - Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
-- Status: accepted (supersedes Supabase Object Storage)
-- Context: Event photos, 720p videos (up to 60s / 25 MB), thumbnails, and press clippings need private, cost-effective object storage without exposing storage credentials in the client.
+- Status: accepted (supersedes Supabase Object Storage; updated by D07 to exclude videos)
+- Context: Event photos, gallery thumbnails, and press clippings need private, cost-effective object storage without exposing storage credentials in the client.
 - Alternatives: Supabase Storage (1 GB free limit), public S3 bucket.
-- Choice and reason: **Cloudflare R2** with private access. The app compresses media client-side (`flutter_image_compress` ~1600 px; video package TBD), a Supabase Edge Function verifies the user and issues a temporary upload/read URL, and PostgreSQL stores the file path.
-- Consequences: R2 secret keys never enter the app; requires an Edge Function for presigned URLs and a payment card on file to activate R2 (confirmed; expected worst-case volume of up to 100 photos + 4 videos/month stays within the free tier for 8–9+ months).
-- Revisit when: Monthly media volume or R2 billing terms change.
+- Choice and reason: **Cloudflare R2** with private access for photos, thumbnails, and press clippings. The app compresses photos client-side (`flutter_image_compress` ~1600 px), a Supabase Edge Function verifies the user and issues a temporary upload/read URL, and PostgreSQL stores the file path.
+- Consequences: R2 secret keys never enter the app; requires an Edge Function for presigned URLs and a payment card on file to activate R2 (confirmed; expected worst-case volume of up to 100 photos/month stays well within the free tier).
+- Revisit when: Monthly photo volume or R2 billing terms change.
 
 ## D04 — Online-only v1.0 (no offline sync)
 - Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
@@ -53,3 +53,12 @@
 - Choice and reason: **Single-NGO scope** without `org_id`. The app is built exclusively for one NGO, keeping tables, RLS policies, and viewer views/functions simpler.
 - Consequences: Database migrations in Step 1 will not include `org_id` or multi-tenant partitioning.
 - Revisit when: There is a concrete requirement to onboard additional NGOs.
+
+## D07 — Attach event videos as manual Google Drive links instead of storing in R2
+- Date and owner: 2026-12-30, Product & Engineering
+- Status: accepted (updates D03)
+- Context: Storing event videos in Cloudflare R2 adds storage/egress consumption, requires a client-side video compression package, and imposes 720p / 60s / 25 MB limits.
+- Alternatives: Upload compressed 720p videos to Cloudflare R2; integrate Google Drive API for in-app video uploads.
+- Choice and reason: **Manual Google Drive links** attached to events in `media` (similar to `event_sheet` in `F03`, but readable by signed-in viewers). An event supports multiple Google Drive links (individual videos or a Drive folder) with an optional `title`/label; viewers tap to open/watch in Google Drive (`url_launcher`).
+- Consequences: Eliminates video storage concerns on R2, removes client-side video compression and duration/size limits, and uses Drive's native player. Trade-off: Drive link access permissions are managed in Google Drive rather than via R2 temporary URLs, and video thumbnails are not auto-generated unless provided or represented by a placeholder.
+- Revisit when: In-app video playback or strict per-user temporary video URLs become required.
