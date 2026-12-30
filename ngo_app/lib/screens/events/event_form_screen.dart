@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 import '../../config/theme.dart';
 import '../../models/event.dart';
 import '../../models/project.dart';
-import '../../models/enums.dart';
 import '../../services/event_service.dart';
 import '../../services/project_service.dart';
 import '../../utils/error_utils.dart';
