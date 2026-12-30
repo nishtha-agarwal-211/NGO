@@ -630,7 +630,7 @@ class ProfileScreen extends ConsumerWidget {
       ref.invalidate(userProfileProvider);
       if (member != null) {
         ref.invalidate(memberListProvider);
-        ref.invalidate(memberDetailProvider);
+        ref.invalidate(memberDetailProvider(member.id));
       }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profile updated successfully')),
@@ -659,7 +659,7 @@ class ProfileScreen extends ConsumerWidget {
     if (saved == true && context.mounted) {
       ref.invalidate(userProfileProvider);
       ref.invalidate(memberListProvider);
-      ref.invalidate(memberDetailProvider);
+      ref.invalidate(memberDetailProvider(member.id));
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Member details updated successfully')),
       );

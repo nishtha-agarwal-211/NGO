@@ -12,6 +12,7 @@ import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/member.dart';
 import '../../models/enums.dart';
+import '../../services/auth_service.dart';
 import '../../services/member_service.dart';
 import '../../utils/error_utils.dart';
 import '../../widgets/form_section_header.dart';
@@ -797,6 +798,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
       ref.invalidate(memberDetailProvider);
       ref.invalidate(upcomingBirthdaysProvider);
       ref.invalidate(upcomingAnniversariesProvider);
+      ref.invalidate(userProfileProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

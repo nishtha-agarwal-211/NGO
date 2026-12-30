@@ -168,6 +168,66 @@ class AuthService {
       }
     }
 
+    if (profile != null && member != null) {
+      final profileName = profile.name?.trim();
+      final profileMobile = profile.mobile?.trim();
+      final profilePhoto = profile.photo?.trim();
+      final memberPhoto = member.photo?.trim();
+
+      final needsSync = (profilePhoto ?? '') != (memberPhoto ?? '') ||
+          (profileName != null &&
+              profileName.isNotEmpty &&
+              profileName != member.name.trim()) ||
+          (profileMobile != null &&
+              profileMobile.isNotEmpty &&
+              profileMobile != member.mobile.trim());
+
+      if (needsSync) {
+        try {
+          if (profile.updatedAt.isAfter(member.updatedAt)) {
+            final syncedName =
+                (profileName != null && profileName.isNotEmpty)
+                    ? profileName
+                    : member.name;
+            final syncedMobile =
+                (profileMobile != null && profileMobile.isNotEmpty)
+                    ? profileMobile
+                    : member.mobile;
+            final syncedPhoto =
+                (profilePhoto != null && profilePhoto.isNotEmpty)
+                    ? profilePhoto
+                    : null;
+
+            final updatedMember = await _client
+                .from(AppConstants.memberTable)
+                .update({
+                  'name': syncedName,
+                  'mobile': syncedMobile,
+                  'photo': syncedPhoto,
+                })
+                .eq('id', member.id)
+                .select()
+                .single();
+            member = LinkedMember.fromJson(updatedMember);
+          } else {
+            final updatedProfile = await _client
+                .from(AppConstants.profileTable)
+                .update({
+                  'name': member.name,
+                  'mobile': member.mobile,
+                  'photo': member.photo,
+                })
+                .eq('id', user.id)
+                .select()
+                .single();
+            profile = UserProfile.fromJson(updatedProfile);
+          }
+        } catch (e) {
+          debugPrint('[AuthService] Could not reconcile profile/member: $e');
+        }
+      }
+    }
+
     final urls = await R2StorageHelper.resolveReadUrls(_client, [
       profile?.photo,
       member?.photo,
@@ -247,24 +307,26 @@ class AuthService {
         .select()
         .single();
 
-    if (linkedMember != null) {
-      final syncedName = (name?.trim().isNotEmpty == true)
-          ? name!.trim()
-          : linkedMember.name;
-      final syncedMobile = (mobile?.trim().isNotEmpty == true)
-          ? mobile!.trim()
-          : linkedMember.mobile;
-      final syncedPhoto =
-          photo?.trim().isEmpty == true ? null : photo?.trim();
+    final targetMemberId = linkedMember?.id ?? (updated['member_id'] as String?);
+    if (targetMemberId != null) {
+      final memberPatch = <String, dynamic>{
+        'photo': photo?.trim().isEmpty == true ? null : photo?.trim(),
+      };
+      if (name?.trim().isNotEmpty == true) {
+        memberPatch['name'] = name!.trim();
+      } else if (linkedMember != null) {
+        memberPatch['name'] = linkedMember.name;
+      }
+      if (mobile?.trim().isNotEmpty == true) {
+        memberPatch['mobile'] = mobile!.trim();
+      } else if (linkedMember != null) {
+        memberPatch['mobile'] = linkedMember.mobile;
+      }
 
       await _client
           .from(AppConstants.memberTable)
-          .update({
-            'name': syncedName,
-            'mobile': syncedMobile,
-            'photo': syncedPhoto,
-          })
-          .eq('id', linkedMember.id);
+          .update(memberPatch)
+          .eq('id', targetMemberId);
     }
 
     return UserProfile.fromJson(updated);
