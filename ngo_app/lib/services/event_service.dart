@@ -18,7 +18,7 @@ class EventService {
   // ─── Events CRUD ──────────────────────────────────────────────
 
   static const String _adminEventSelect =
-      '*, project(name), donation(show_donor_publicly, deleted_at, donor(name, deleted_at))';
+      '*, project(name, status), donation(show_donor_publicly, deleted_at, donor(name, deleted_at))';
 
   /// Fetch all events (admin: `public.event`, viewer: `get_viewer_events()`).
   Future<List<Event>> getEvents({
@@ -144,9 +144,12 @@ class EventService {
 
     final response = await _client
         .from(AppConstants.eventTable)
-        .select(_adminEventSelect)
+        .select(
+            '*, project!inner(name, status), donation(show_donor_publicly, deleted_at, donor(name, deleted_at))')
         .gte('event_date', todayIstStr)
+        .neq('project.status', 'completed')
         .isFilter('deleted_at', null)
+        .isFilter('project.deleted_at', null)
         .order('event_date', ascending: true)
         .limit(limit);
 

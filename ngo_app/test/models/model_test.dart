@@ -291,6 +291,20 @@ void main() {
       expect(namedEvent.name, '4th Annual');
       expect(namedEvent.displayTitle, '4th Annual');
       expect(namedEvent.toJson()['name'], '4th Annual');
+
+      final completedProjectEvent = Event.fromViewerJson({
+        'id': 'e3',
+        'project_id': 'p3',
+        'project_name': 'Sweater Distribution (MalMas)',
+        'project_status': 'completed',
+        'event_date': '2099-12-30',
+        'beneficiary_count': 50,
+      });
+      expect(completedProjectEvent.projectStatus, ProjectStatus.completed);
+      expect(completedProjectEvent.effectiveStatus, EventStatus.completed);
+      expect(completedProjectEvent.isUpcoming, isFalse);
+      expect(ProjectType.fromString('upcoming'), ProjectType.upcoming);
+      expect(ProjectType.upcoming.displayName, 'Upcoming');
     });
 
     test('EventVolunteer, EventExpense, and EventSheet map PRD v2.0 columns', () {

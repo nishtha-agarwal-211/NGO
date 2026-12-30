@@ -15,6 +15,7 @@ class Event {
 
   // Joined fields
   final String? projectName;
+  final ProjectStatus? projectStatus;
   final int? photoCount;
   final int? volunteerCount;
   final int? donationCount;
@@ -32,6 +33,7 @@ class Event {
     required this.updatedAt,
     this.deletedAt,
     this.projectName,
+    this.projectStatus,
     this.photoCount,
     this.volunteerCount,
     this.donationCount,
@@ -44,6 +46,12 @@ class Event {
     final joinedProjectName = projectJoin is Map<String, dynamic>
         ? projectJoin['name'] as String?
         : json['project_name'] as String?;
+    final rawProjectStatus = projectJoin is Map<String, dynamic>
+        ? projectJoin['status'] as String?
+        : json['project_status'] as String?;
+    final joinedProjectStatus = rawProjectStatus != null
+        ? ProjectStatus.fromString(rawProjectStatus)
+        : null;
 
     final publicDonors = _extractPublicDonorNames(json);
 
@@ -65,6 +73,7 @@ class Event {
           ? DateTime.parse(json['deleted_at'] as String)
           : null,
       projectName: joinedProjectName,
+      projectStatus: joinedProjectStatus,
       publicDonorNames: publicDonors,
     );
   }
@@ -103,10 +112,14 @@ class Event {
             .where((n) => n.trim().isNotEmpty)
             .toList()
         : const <String>[];
+    final rawProjectStatus = json['project_status'] as String?;
     return Event(
       id: json['id'] as String,
       projectId: json['project_id'] as String,
       projectName: json['project_name'] as String?,
+      projectStatus: rawProjectStatus != null
+          ? ProjectStatus.fromString(rawProjectStatus)
+          : null,
       name: json['name'] as String?,
       eventDate: parsedDate,
       location: json['location'] as String?,
@@ -140,6 +153,7 @@ class Event {
     DateTime? updatedAt,
     DateTime? deletedAt,
     String? projectName,
+    ProjectStatus? projectStatus,
     int? photoCount,
     int? volunteerCount,
     int? donationCount,
@@ -157,6 +171,7 @@ class Event {
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       projectName: projectName ?? this.projectName,
+      projectStatus: projectStatus ?? this.projectStatus,
       photoCount: photoCount ?? this.photoCount,
       volunteerCount: volunteerCount ?? this.volunteerCount,
       donationCount: donationCount ?? this.donationCount,
@@ -194,8 +209,12 @@ class Event {
     return d.isBefore(todayIst);
   }
 
-  EventStatus get effectiveStatus =>
-      isPast ? EventStatus.completed : EventStatus.upcoming;
+  EventStatus get effectiveStatus {
+    if (projectStatus == ProjectStatus.completed || isPast) {
+      return EventStatus.completed;
+    }
+    return EventStatus.upcoming;
+  }
 
   bool get isUpcoming => effectiveStatus == EventStatus.upcoming;
   bool get isCompleted => effectiveStatus == EventStatus.completed;

@@ -99,7 +99,8 @@ enum DonationType {
 
 enum ProjectType {
   recurring,
-  ongoing;
+  ongoing,
+  upcoming;
 
   String get displayName {
     switch (this) {
@@ -107,6 +108,8 @@ enum ProjectType {
         return 'Recurring';
       case ProjectType.ongoing:
         return 'Ongoing';
+      case ProjectType.upcoming:
+        return 'Upcoming';
     }
   }
 

@@ -199,7 +199,9 @@ class _ProjectFormScreenState extends ConsumerState<ProjectFormScreen> {
                             Icon(
                               type == ProjectType.recurring
                                   ? Icons.repeat
-                                  : Icons.trending_up,
+                                  : type == ProjectType.upcoming
+                                      ? Icons.schedule
+                                      : Icons.trending_up,
                               color: isSelected ? Colors.white : primary,
                             ),
                             const SizedBox(height: 6),

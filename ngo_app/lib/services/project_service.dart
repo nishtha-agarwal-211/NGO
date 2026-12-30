@@ -153,7 +153,7 @@ class ProjectService {
 
     final response = await _client
         .from(AppConstants.eventTable)
-        .select('*, project(name)')
+        .select('*, project(name, status)')
         .eq('project_id', projectId)
         .isFilter('deleted_at', null)
         .order('event_date', ascending: false);

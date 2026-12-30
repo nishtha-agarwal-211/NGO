@@ -419,17 +419,22 @@ class _CategoryFolderCard extends StatelessWidget {
                             project.status.displayName,
                             icon: _statusIcon(project.status),
                           ),
-                          const SizedBox(width: 8),
-                          _buildBadge(
-                            project.isRecurring
-                                ? (project.recurrenceSummary.isNotEmpty
-                                    ? project.recurrenceSummary
-                                    : 'Recurring')
-                                : project.type.displayName,
-                            icon: project.isRecurring
-                                ? Icons.repeat
-                                : Icons.trending_up,
-                          ),
+                          if (project.status != ProjectStatus.completed ||
+                              project.isRecurring) ...[
+                            const SizedBox(width: 8),
+                            _buildBadge(
+                              project.isRecurring
+                                  ? (project.recurrenceSummary.isNotEmpty
+                                      ? project.recurrenceSummary
+                                      : 'Recurring')
+                                  : project.type.displayName,
+                              icon: project.isRecurring
+                                  ? Icons.repeat
+                                  : project.type == ProjectType.upcoming
+                                      ? Icons.schedule
+                                      : Icons.trending_up,
+                            ),
+                          ],
                         ] else if (project.eventCount != null) ...[
                           _buildBadge(
                             '${project.eventCount} event${project.eventCount == 1 ? '' : 's'}',
