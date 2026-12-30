@@ -2,6 +2,19 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Step 3: Members & celebrations (F01) and Donors & donations (F02)
+- Completed:
+  - Updated `Member`, `Donor`, and `Donation` models (`ngo_app/lib/models/member.dart`, `donor.dart`, `donation.dart`, `enums.dart`) to match PRD v2.0 `public.member`, `public.donor`, and `public.donation` columns (`photo`, `type`, `description`, `deleted_at`, case-insensitive `MemberRole.fromString`), plus India Standard Time (UTC+05:30) 7-day birthday/anniversary helpers.
+  - Updated `MemberService` (`ngo_app/lib/services/member_service.dart`) to route viewers through `get_viewer_members()` RPC (active members' `id`, `name`, `photo`, `role` only), query `public.member` for admins with `deleted_at` filtering, and call `get_upcoming_birthdays` / `get_upcoming_anniversaries` RPCs.
+  - Updated `DonorService` (`ngo_app/lib/services/donor_service.dart`) to use `public.donor` and `public.donation` with `deleted_at` soft-deletes, unique mobile checks, and `project`/`event` joins.
+  - Updated `MemberListScreen`, `MemberDetailScreen`, and `MemberFormScreen` (`ngo_app/lib/screens/members/`) to enforce `F01` viewer-only fields, display an admin-only 7-day IST celebrations section with WhatsApp, SMS, and call shortcuts, hide CSV export from viewers, and preserve form state with Retry on save failure.
+  - Updated `DonorDetailScreen`, `DonorFormScreen`, and `ExportUtils` (`ngo_app/lib/screens/donors/`, `ngo_app/lib/utils/export_utils.dart`) to add direct donation logging, per-donation WhatsApp receipt shortcuts, unique mobile enforcement, form-preserving Retry, and PRD v2.0 CSV export columns.
+- Evidence: `flutter analyze` passed with 0 issues and `flutter test` passed all 31 tests (including updated/new unit tests in `ngo_app/test/models/model_test.dart`).
+- Still untested: Live end-to-end Supabase CRUD, RLS enforcement, and `get_viewer_members` / `get_upcoming_birthdays` / `get_upcoming_anniversaries` RPC calls against the live Supabase project (to be verified in Step 7).
+- Blocker: None.
+- Next action: Proceed to Step 4 of `docs/ROADMAP.md` (Projects & events `F03`).
+- Related decisions: D02, D05, D06
+
 ## 2026-12-30 — Step 2: Auth, Riverpod 3, GoRouter, and F07 own-profile editing
 - Completed:
   - Upgraded `ngo_app/pubspec.yaml` to Riverpod 3 (`flutter_riverpod: ^3.0.3`, `riverpod_annotation: ^3.0.3`, `riverpod_generator: ^3.0.3`, `freezed: ^3.2.3`, `build_runner: ^2.6.0`) and removed offline/background packages (`workmanager`, `connectivity_plus`, `flutter_local_notifications`) along with `main.dart` initialization and unused `background_worker.dart`, `notification_service.dart`, and `offline_banner.dart`.

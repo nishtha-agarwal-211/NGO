@@ -24,8 +24,45 @@ class MemberDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final memberAsync = ref.watch(memberDetailProvider(memberId));
     final isAdminAsync = ref.watch(isAdminProvider);
+    final isAdmin = isAdminAsync.value ?? false;
+
+    if (isAdminAsync.hasValue && !isAdmin) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Member Details')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.lock_outline,
+                    size: 56, color: AppTheme.dynamicTextHint(context)),
+                const SizedBox(height: 16),
+                Text(
+                  'Admin Access Required',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Member contact details, personal dates, and notes are only visible to admins.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: () => context.pop(),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Go Back'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final memberAsync = ref.watch(memberDetailProvider(memberId));
 
     return Scaffold(
       body: memberAsync.when(
@@ -35,7 +72,7 @@ class MemberDetailScreen extends ConsumerWidget {
           }
           return _MemberDetailBody(
             member: member,
-            isAdmin: isAdminAsync.value ?? false,
+            isAdmin: isAdmin,
             onDelete: () => _deleteMember(context, ref, member),
           );
         },
@@ -181,8 +218,6 @@ class _MemberDetailBody extends StatelessWidget {
                   _InfoRow(icon: Icons.phone_outlined, label: 'Mobile', value: member.mobile),
                   if (member.email != null)
                     _InfoRow(icon: Icons.email_outlined, label: 'Email', value: member.email!),
-                  if (member.address != null)
-                    _InfoRow(icon: Icons.location_on_outlined, label: 'Address', value: member.address!),
                 ]),
                 const SizedBox(height: 24),
 
@@ -215,14 +250,6 @@ class _MemberDetailBody extends StatelessWidget {
                     ),
                 ]),
                 const SizedBox(height: 24),
-
-                // Tags
-                if (member.tags.isNotEmpty) ...[
-                  _buildSectionHeader(context, 'Tags'),
-                  const SizedBox(height: 12),
-                  _buildTagsSection(context),
-                  const SizedBox(height: 24),
-                ],
 
                 // Notes
                 if (member.notes != null && member.notes!.isNotEmpty) ...[
@@ -578,30 +605,6 @@ class _MemberDetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildTagsSection(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: member.tags.map((tag) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-          ),
-          child: Text(
-            tag,
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: primary,
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
 
   Widget _buildNotesCard(BuildContext context) {
     return Container(

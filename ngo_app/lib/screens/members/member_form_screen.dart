@@ -34,15 +34,12 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
   final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
   final _emailController = TextEditingController();
-  final _addressController = TextEditingController();
   final _notesController = TextEditingController();
-  final _tagController = TextEditingController();
 
   MemberRole _role = MemberRole.member;
   DateTime _joinDate = DateTime.now();
   DateTime? _dateOfBirth;
   DateTime? _weddingAnniversary;
-  List<String> _tags = [];
   bool _isActive = true;
   XFile? _selectedPhoto;
   String? _existingPhotoUrl;
@@ -54,9 +51,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     _nameController.dispose();
     _mobileController.dispose();
     _emailController.dispose();
-    _addressController.dispose();
     _notesController.dispose();
-    _tagController.dispose();
     super.dispose();
   }
 
@@ -66,15 +61,13 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     _nameController.text = member.name;
     _mobileController.text = member.mobile;
     _emailController.text = member.email ?? '';
-    _addressController.text = member.address ?? '';
     _notesController.text = member.notes ?? '';
     _role = member.role;
     _joinDate = member.joinDate;
     _dateOfBirth = member.dateOfBirth;
     _weddingAnniversary = member.weddingAnniversary;
-    _tags = List.from(member.tags);
     _isActive = member.isActive;
-    _existingPhotoUrl = member.photoUrl;
+    _existingPhotoUrl = member.photo;
   }
 
   @override
@@ -150,16 +143,6 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
               keyboardType: TextInputType.emailAddress,
               validator: _validateEmail,
             ),
-            const SizedBox(height: 16),
-
-            // Address
-            _buildTextField(
-              controller: _addressController,
-              label: 'Address (optional)',
-              icon: Icons.location_on_outlined,
-              maxLines: 2,
-              textCapitalization: TextCapitalization.sentences,
-            ),
             const SizedBox(height: 24),
 
             // Role selector
@@ -210,16 +193,6 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
               onChanged: (d) => setState(() => _weddingAnniversary = d),
               lastDate: DateTime.now(),
             ),
-            const SizedBox(height: 24),
-
-            // Tags
-            const FormSectionHeader(
-              title: 'Tags',
-              icon: Icons.label_outline,
-              padding: EdgeInsets.zero,
-            ),
-            const SizedBox(height: 8),
-            _buildTagsInput(),
             const SizedBox(height: 24),
 
             // Notes
@@ -690,93 +663,6 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     }
   }
 
-  // Suggested tags shown when no tags have been added yet
-  static const _suggestedTags = [
-    'cooking',
-    'driving',
-    'weekend-available',
-    'event-mgmt',
-    'medical',
-    'teaching',
-  ];
-
-  Widget _buildTagsInput() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ..._tags.map((tag) => Chip(
-                  label: Text(tag),
-                  onDeleted: () => setState(() => _tags.remove(tag)),
-                  deleteIcon: const Icon(Icons.close, size: 16),
-                  visualDensity: VisualDensity.compact,
-                )),
-          ],
-        ),
-        if (_tags.isNotEmpty) const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _tagController,
-                decoration: InputDecoration(
-                  hintText: 'Add a tag (e.g., cooking, driving)',
-                  prefixIcon: const Icon(Icons.label_outline),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.add_circle_outline),
-                    onPressed: _addTag,
-                  ),
-                ),
-                onSubmitted: (_) => _addTag(),
-              ),
-            ),
-          ],
-        ),
-        // Suggested tags when no tags have been added yet
-        if (_tags.isEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            'Suggested:',
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              color: AppTheme.textHint,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _suggestedTags.map((tag) {
-              return ActionChip(
-                label: Text(tag),
-                avatar: const Icon(Icons.add, size: 14),
-                visualDensity: VisualDensity.compact,
-                onPressed: () {
-                  if (!_tags.contains(tag)) {
-                    setState(() => _tags.add(tag));
-                  }
-                },
-              );
-            }).toList(),
-          ),
-        ],
-      ],
-    );
-  }
-
-  void _addTag() {
-    final tag = _tagController.text.trim();
-    if (tag.isNotEmpty && !_tags.contains(tag)) {
-      setState(() {
-        _tags.add(tag);
-        _tagController.clear();
-      });
-    }
-  }
 
   Widget _buildActiveToggle() {
     return Container(
@@ -865,13 +751,11 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
         name: _nameController.text.trim(),
         mobile: _mobileController.text.trim(),
         email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
-        address: _addressController.text.trim().isEmpty ? null : _addressController.text.trim(),
-        photoUrl: photoUrl,
+        photo: photoUrl,
         role: _role,
         joinDate: _joinDate,
         dateOfBirth: _dateOfBirth,
         weddingAnniversary: _weddingAnniversary,
-        tags: _tags,
         notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
         isActive: _isActive,
         createdAt: existing?.createdAt ?? now,
@@ -886,7 +770,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             updated.id,
             _selectedPhoto!,
           );
-          await service.updateMember(updated.copyWith(photoUrl: newPhotoUrl));
+          await service.updateMember(updated.copyWith(photo: newPhotoUrl));
         }
       } else {
         final created = await service.createMember(member);
@@ -896,12 +780,14 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             created.id,
             _selectedPhoto!,
           );
-          await service.updateMember(created.copyWith(photoUrl: newPhotoUrl));
+          await service.updateMember(created.copyWith(photo: newPhotoUrl));
         }
       }
 
       ref.invalidate(memberListProvider);
       ref.invalidate(memberDetailProvider);
+      ref.invalidate(upcomingBirthdaysProvider);
+      ref.invalidate(upcomingAnniversariesProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -924,7 +810,17 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
             ),
           );
         } else {
-          ErrorUtils.showErrorSnackBar(context, e);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(ErrorUtils.friendlyMessage(e)),
+              backgroundColor: AppTheme.errorColor,
+              action: SnackBarAction(
+                label: 'Retry',
+                textColor: Colors.white,
+                onPressed: () => _saveMember(existing),
+              ),
+            ),
+          );
         }
       }
     }

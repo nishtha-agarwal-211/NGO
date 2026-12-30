@@ -41,8 +41,9 @@ enum MemberRole {
   }
 
   static MemberRole fromString(String value) {
+    final normalized = value.trim().toLowerCase();
     return MemberRole.values.firstWhere(
-      (e) => e.name == value,
+      (e) => e.name == normalized,
       orElse: () => MemberRole.member,
     );
   }

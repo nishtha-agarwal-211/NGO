@@ -1,6 +1,6 @@
 import 'enums.dart';
 
-/// Donor model — maps to the `donors` table in Supabase.
+/// Donor model — maps to the `donor` table in Supabase (PRD v2.0).
 class Donor {
   final String id;
   final String name;
@@ -8,11 +8,11 @@ class Donor {
   final String? email;
   final String? address;
   final DonorType donorType;
-  final String? notes;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? deletedAt;
 
-  // Computed fields (not stored in DB, populated by joins)
+  // Computed fields (not stored in DB, populated by joins/aggregates)
   final double? totalDonated;
   final int? donationCount;
 
@@ -23,9 +23,9 @@ class Donor {
     this.email,
     this.address,
     this.donorType = DonorType.oneTime,
-    this.notes,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
     this.totalDonated,
     this.donationCount,
   });
@@ -37,10 +37,13 @@ class Donor {
       mobile: json['mobile'] as String,
       email: json['email'] as String?,
       address: json['address'] as String?,
-      donorType: DonorType.fromString(json['donor_type'] as String? ?? 'one_time'),
-      notes: json['notes'] as String?,
+      donorType:
+          DonorType.fromString(json['donor_type'] as String? ?? 'one_time'),
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
+      deletedAt: json['deleted_at'] != null
+          ? DateTime.parse(json['deleted_at'] as String)
+          : null,
     );
   }
 
@@ -51,7 +54,6 @@ class Donor {
       'email': email,
       'address': address,
       'donor_type': donorType.dbValue,
-      'notes': notes,
     };
   }
 
@@ -62,9 +64,9 @@ class Donor {
     String? email,
     String? address,
     DonorType? donorType,
-    String? notes,
     DateTime? createdAt,
     DateTime? updatedAt,
+    DateTime? deletedAt,
     double? totalDonated,
     int? donationCount,
   }) {
@@ -75,19 +77,19 @@ class Donor {
       email: email ?? this.email,
       address: address ?? this.address,
       donorType: donorType ?? this.donorType,
-      notes: notes ?? this.notes,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       totalDonated: totalDonated ?? this.totalDonated,
       donationCount: donationCount ?? this.donationCount,
     );
   }
 
   String get initials {
-    final parts = name.trim().split(' ');
-    if (parts.length >= 2) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts.first.isNotEmpty && parts.last.isNotEmpty) {
       return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
     }
-    return name.isNotEmpty ? name[0].toUpperCase() : '?';
+    return name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : '?';
   }
 }

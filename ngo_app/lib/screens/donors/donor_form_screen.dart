@@ -27,7 +27,6 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
   final _mobileController = TextEditingController();
   final _emailController = TextEditingController();
   final _addressController = TextEditingController();
-  final _notesController = TextEditingController();
 
   DonorType _donorType = DonorType.oneTime;
   bool _isSaving = false;
@@ -39,7 +38,6 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
     _mobileController.dispose();
     _emailController.dispose();
     _addressController.dispose();
-    _notesController.dispose();
     super.dispose();
   }
 
@@ -50,7 +48,6 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
     _mobileController.text = donor.mobile;
     _emailController.text = donor.email ?? '';
     _addressController.text = donor.address ?? '';
-    _notesController.text = donor.notes ?? '';
     _donorType = donor.donorType;
   }
 
@@ -208,18 +205,6 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 24),
-
-            // Notes
-            TextFormField(
-              controller: _notesController,
-              maxLines: 3,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Notes (optional)',
-                prefixIcon: Icon(Icons.notes_outlined),
-              ),
-            ),
             const SizedBox(height: 32),
           ],
         ),
@@ -277,7 +262,6 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
         email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
         address: _addressController.text.trim().isEmpty ? null : _addressController.text.trim(),
         donorType: _donorType,
-        notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       );
@@ -310,7 +294,17 @@ class _DonorFormScreenState extends ConsumerState<DonorFormScreen> {
             ),
           );
         } else {
-          ErrorUtils.showErrorSnackBar(context, e);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(ErrorUtils.friendlyMessage(e)),
+              backgroundColor: AppTheme.errorColor,
+              action: SnackBarAction(
+                label: 'Retry',
+                textColor: Colors.white,
+                onPressed: () => _saveDonor(existing),
+              ),
+            ),
+          );
         }
       }
     }

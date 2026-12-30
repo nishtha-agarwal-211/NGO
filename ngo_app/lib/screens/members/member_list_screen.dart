@@ -16,6 +16,7 @@ import '../../services/auth_service.dart';
 import '../../widgets/shimmer_widgets.dart';
 import '../../utils/export_utils.dart';
 import '../../widgets/scale_tap_wrapper.dart';
+import '../../utils/communication_utils.dart';
 import '../../utils/error_utils.dart';
 
 /// Member list screen with search, filter, and rich member cards.
@@ -41,10 +42,11 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     super.dispose();
   }
 
-  MemberListParams get _currentParams => MemberListParams(
+  MemberListParams _currentParams(bool isAdmin) => MemberListParams(
         searchQuery: _searchQuery.isEmpty ? null : _searchQuery,
         roleFilter: _roleFilter,
         isActive: true,
+        isAdmin: isAdmin,
       );
 
   void _onSearchChanged(String value) {
@@ -73,8 +75,14 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final memberListAsync = ref.watch(memberListProvider(_currentParams));
     final isAdmin = ref.watch(isAdminProvider).value ?? false;
+    final memberListAsync = ref.watch(memberListProvider(_currentParams(isAdmin)));
+    final birthdaysAsync = isAdmin
+        ? ref.watch(upcomingBirthdaysProvider)
+        : const AsyncValue<List<Member>>.data([]);
+    final anniversariesAsync = isAdmin
+        ? ref.watch(upcomingAnniversariesProvider)
+        : const AsyncValue<List<Member>>.data([]);
 
     return Scaffold(
       appBar: AppBar(
@@ -104,27 +112,28 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
             onPressed: _toggleSearch,
             tooltip: _showSearch ? 'Close search' : 'Search',
           ),
-          IconButton(
-            icon: const Icon(Icons.download_outlined),
-            tooltip: 'Export CSV',
-            onPressed: () async {
-              final members = memberListAsync.value ?? [];
-              if (members.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('No members available to export')),
-                );
-                return;
-              }
-              final exported = await ExportUtils.exportMembersToCsv(members);
-              if (!exported && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('CSV export is only supported on mobile devices'),
-                  ),
-                );
-              }
-            },
-          ),
+          if (isAdmin)
+            IconButton(
+              icon: const Icon(Icons.download_outlined),
+              tooltip: 'Export CSV',
+              onPressed: () async {
+                final members = memberListAsync.value ?? [];
+                if (members.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('No members available to export')),
+                  );
+                  return;
+                }
+                final exported = await ExportUtils.exportMembersToCsv(members);
+                if (!exported && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('CSV export is only supported on mobile devices'),
+                    ),
+                  );
+                }
+              },
+            ),
           PopupMenuButton<MemberRole?>(
             icon: Icon(
               Icons.filter_list,
@@ -160,7 +169,12 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
         ],
       ),
       body: memberListAsync.when(
-        data: (members) => _buildMemberList(members),
+        data: (members) => _buildMemberList(
+          members,
+          isAdmin: isAdmin,
+          birthdays: birthdaysAsync.value ?? const [],
+          anniversaries: anniversariesAsync.value ?? const [],
+        ),
         loading: () => _buildLoadingState(),
         error: (error, _) => _buildErrorState(error),
       ),
@@ -174,28 +188,62 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     );
   }
 
-  Widget _buildMemberList(List<Member> members) {
+  Widget _buildMemberList(
+    List<Member> members, {
+    required bool isAdmin,
+    required List<Member> birthdays,
+    required List<Member> anniversaries,
+  }) {
     if (members.isEmpty) {
-      return _buildEmptyState();
+      return _buildEmptyState(isAdmin: isAdmin);
     }
+
+    final showCelebrations = isAdmin &&
+        _searchQuery.isEmpty &&
+        _roleFilter == null &&
+        (birthdays.isNotEmpty || anniversaries.isNotEmpty);
 
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(memberListProvider);
+        if (isAdmin) {
+          ref.invalidate(upcomingBirthdaysProvider);
+          ref.invalidate(upcomingAnniversariesProvider);
+        }
       },
       child: ListView.builder(
         padding: const EdgeInsets.only(
           top: 8,
           bottom: 88, // Space for FAB
         ),
-        itemCount: members.length + 1, // +1 for the count header
+        itemCount: members.length + 1 + (showCelebrations ? 1 : 0),
         itemBuilder: (context, index) {
+          if (showCelebrations) {
+            if (index == 0) {
+              return _CelebrationsSection(
+                birthdays: birthdays,
+                anniversaries: anniversaries,
+              );
+            }
+            if (index == 1) {
+              return _buildCountHeader(members.length);
+            }
+            final member = members[index - 2];
+            return _MemberCard(
+              member: member,
+              isAdmin: isAdmin,
+              onTap: () => context.push('/members/${member.id}'),
+            );
+          }
+
           if (index == 0) {
             return _buildCountHeader(members.length);
           }
+          final member = members[index - 1];
           return _MemberCard(
-            member: members[index - 1],
-            onTap: () => context.push('/members/${members[index - 1].id}'),
+            member: member,
+            isAdmin: isAdmin,
+            onTap: isAdmin ? () => context.push('/members/${member.id}') : null,
           );
         },
       ),
@@ -273,7 +321,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState({bool isAdmin = false}) {
     final hasFilter = _searchQuery.isNotEmpty || _roleFilter != null;
     final primary = Theme.of(context).colorScheme.primary;
 
@@ -305,7 +353,9 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
             Text(
               hasFilter
                   ? 'Try adjusting your search or filter'
-                  : 'Tap the button below to add your first member',
+                  : (isAdmin
+                      ? 'Tap the button below to add your first member'
+                      : 'Active members will appear here'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -338,13 +388,157 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   }
 }
 
+// ─── 7-Day IST Celebrations Section (Admin-only) ────────────────
+
+class _CelebrationsSection extends StatelessWidget {
+  final List<Member> birthdays;
+  final List<Member> anniversaries;
+
+  const _CelebrationsSection({
+    required this.birthdays,
+    required this.anniversaries,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: AppTheme.adaptiveCardDecoration(
+          context,
+          radius: AppTheme.radiusLarge,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.celebration_outlined,
+                    size: 18, color: AppTheme.secondaryColor),
+                const SizedBox(width: 8),
+                Text(
+                  'Upcoming Celebrations (Next 7 Days)',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...birthdays.map((m) => _CelebrationRow(
+                  member: m,
+                  isBirthday: true,
+                  daysAway: m.daysUntilBirthday,
+                )),
+            ...anniversaries.map((m) => _CelebrationRow(
+                  member: m,
+                  isBirthday: false,
+                  daysAway: m.daysUntilAnniversary,
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CelebrationRow extends StatelessWidget {
+  final Member member;
+  final bool isBirthday;
+  final int daysAway;
+
+  const _CelebrationRow({
+    required this.member,
+    required this.isBirthday,
+    required this.daysAway,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final whenLabel = daysAway == 0
+        ? 'Today'
+        : daysAway == 1
+            ? 'Tomorrow'
+            : 'In $daysAway days';
+    final badgeText = isBirthday ? '🎂 Birthday • $whenLabel' : '💍 Anniversary • $whenLabel';
+    final wishMessage = isBirthday
+        ? 'Happy Birthday ${member.name}! Wishing you joy and good health from Shree Shyam Seva Samiti.'
+        : 'Happy Wedding Anniversary ${member.name}! Warm wishes from Shree Shyam Seva Samiti.';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  member.name,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  badgeText,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: isBirthday
+                            ? AppTheme.secondaryDark
+                            : AppTheme.anniversaryColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.chat_outlined,
+                size: 18, color: Color(0xFF25D366)),
+            tooltip: 'Send WhatsApp wish',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => isBirthday
+                ? CommunicationUtils.sendBirthdayWish(
+                    name: member.name, phone: member.mobile)
+                : CommunicationUtils.sendAnniversaryWish(
+                    name: member.name, phone: member.mobile),
+          ),
+          IconButton(
+            icon: Icon(Icons.sms_outlined,
+                size: 18, color: Theme.of(context).colorScheme.primary),
+            tooltip: 'Send SMS wish',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => CommunicationUtils.sendSms(
+              member.mobile,
+              body: wishMessage,
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.call_outlined,
+                size: 18, color: AppTheme.successColor),
+            tooltip: 'Call',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => CommunicationUtils.makePhoneCall(member.mobile),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ─── Member Card Widget ─────────────────────────────────────────
 
 class _MemberCard extends StatelessWidget {
   final Member member;
-  final VoidCallback onTap;
+  final bool isAdmin;
+  final VoidCallback? onTap;
 
-  const _MemberCard({required this.member, required this.onTap});
+  const _MemberCard({
+    required this.member,
+    required this.isAdmin,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -385,40 +579,45 @@ class _MemberCard extends StatelessWidget {
                         _buildRoleBadge(context),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.phone_outlined,
-                          size: 14,
-                          color: AppTheme.dynamicTextHint(context),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          member.mobile,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                fontSize: 13,
-                              ),
-                        ),
-                      ],
-                    ),
-                    if (_hasBirthdayBadge || _hasAnniversaryBadge) ...[
-                      const SizedBox(height: 6),
+                    if (isAdmin) ...[
+                      const SizedBox(height: 4),
                       Row(
                         children: [
-                          if (_hasBirthdayBadge) _buildBirthdayBadge(),
-                          if (_hasBirthdayBadge && _hasAnniversaryBadge)
-                            const SizedBox(width: 6),
-                          if (_hasAnniversaryBadge) _buildAnniversaryBadge(),
+                          Icon(
+                            Icons.phone_outlined,
+                            size: 14,
+                            color: AppTheme.dynamicTextHint(context),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            member.mobile,
+                            style:
+                                Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      fontSize: 13,
+                                    ),
+                          ),
                         ],
                       ),
+                      if (_hasBirthdayBadge || _hasAnniversaryBadge) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            if (_hasBirthdayBadge) _buildBirthdayBadge(),
+                            if (_hasBirthdayBadge && _hasAnniversaryBadge)
+                              const SizedBox(width: 6),
+                            if (_hasAnniversaryBadge) _buildAnniversaryBadge(),
+                          ],
+                        ),
+                      ],
                     ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              // Quick actions (haptic safe)
-              _buildQuickActions(context),
+              if (isAdmin) ...[
+                const SizedBox(width: 8),
+                // Quick actions (haptic safe)
+                _buildQuickActions(context),
+              ],
             ],
           ),
         ),

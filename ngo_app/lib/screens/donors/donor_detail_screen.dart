@@ -43,6 +43,19 @@ class DonorDetailScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text(ErrorUtils.friendlyMessage(e))),
       ),
+      floatingActionButton: isAdmin && donorAsync.value != null
+          ? FloatingActionButton.extended(
+              onPressed: () => _showAddDonationDialog(
+                context,
+                ref,
+                donorAsync.value!,
+              ),
+              backgroundColor: AppTheme.secondaryDark,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Log Donation'),
+            )
+          : null,
     );
   }
 
@@ -63,6 +76,138 @@ class DonorDetailScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _showAddDonationDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Donor donor,
+  ) async {
+    var donationType = DonationType.cash;
+    final amountCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    var selectedDate = DateTime.now();
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+          ),
+          title: Text('Log Donation for ${donor.name}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<DonationType>(
+                  segments: DonationType.values
+                      .map((t) => ButtonSegment(value: t, label: Text(t.displayName)))
+                      .toList(),
+                  selected: {donationType},
+                  onSelectionChanged: (sel) =>
+                      setDialogState(() => donationType = sel.first),
+                ),
+                const SizedBox(height: 16),
+                if (donationType == DonationType.cash)
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Amount (₹)',
+                      prefixIcon: Icon(Icons.currency_rupee),
+                    ),
+                  )
+                else
+                  TextField(
+                    controller: descCtrl,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Item / Service Description',
+                      hintText: 'e.g., 50 kg rice or medical camp support',
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.calendar_today_outlined),
+                  title: const Text('Donation Date'),
+                  subtitle: Text(DateFormat('MMM d, yyyy').format(selectedDate)),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: selectedDate,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime.now(),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedDate = picked);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final amount = double.tryParse(amountCtrl.text.trim());
+                final desc = descCtrl.text.trim();
+                if (donationType == DonationType.cash &&
+                    (amount == null || amount <= 0)) {
+                  return;
+                }
+                if (donationType != DonationType.cash && desc.isEmpty) {
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'type': donationType,
+                  'amount': amount,
+                  'description': desc,
+                  'date': selectedDate,
+                });
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (result != null && context.mounted) {
+      try {
+        final now = DateTime.now();
+        final donation = Donation(
+          id: '',
+          donorId: donor.id,
+          donationType: result['type'] as DonationType,
+          amount: result['amount'] as double?,
+          itemDescription: (result['description'] as String).isEmpty
+              ? null
+              : result['description'] as String,
+          donationDate: result['date'] as DateTime,
+          createdAt: now,
+          updatedAt: now,
+        );
+        await ref.read(donorServiceProvider).createDonation(donation);
+        ref.invalidate(donorDonationsProvider(donor.id));
+        ref.invalidate(donorTotalDonatedProvider(donor.id));
+        ref.invalidate(totalDonationsProvider);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Donation recorded')),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ErrorUtils.showErrorSnackBar(context, e);
+        }
+      }
+    }
   }
 
   Future<void> _deleteDonor(BuildContext context, WidgetRef ref, Donor donor) async {
@@ -143,27 +288,6 @@ class _DonorDetailBody extends StatelessWidget {
                 const SizedBox(height: 12),
                 _buildInfoCard(context),
                 const SizedBox(height: 24),
-
-                // Notes
-                if (donor.notes != null && donor.notes!.isNotEmpty) ...[
-                  _buildSectionHeader(context, 'Notes'),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: AppTheme.adaptiveCardDecoration(
-                      context,
-                      radius: AppTheme.radiusLarge,
-                    ),
-                    child: Text(
-                      donor.notes!,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            height: 1.5,
-                          ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
 
                 // Donation history
                 _buildSectionHeader(context, 'Donation History'),
@@ -434,7 +558,9 @@ class _DonorDetailBody extends StatelessWidget {
           );
         }
         return Column(
-          children: donations.map((d) => _DonationTile(donation: d)).toList(),
+          children: donations
+              .map((d) => _DonationTile(donor: donor, donation: d))
+              .toList(),
         );
       },
       loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -463,9 +589,10 @@ class _DonorDetailBody extends StatelessWidget {
 }
 
 class _DonationTile extends StatelessWidget {
+  final Donor donor;
   final Donation donation;
 
-  const _DonationTile({required this.donation});
+  const _DonationTile({required this.donor, required this.donation});
 
   @override
   Widget build(BuildContext context) {
@@ -517,6 +644,23 @@ class _DonationTile extends StatelessWidget {
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AppTheme.successColor,
+              ),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(
+                Icons.receipt_long_outlined,
+                size: 20,
+                color: AppTheme.secondaryDark,
+              ),
+              tooltip: 'Send WhatsApp receipt',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => CommunicationUtils.sendDonationReceipt(
+                donorName: donor.name,
+                phone: donor.mobile,
+                amountOrItem: donation.displayValue,
+                projectName: donation.projectName,
+                dateStr: DateFormat('MMM d, yyyy').format(donation.donationDate),
               ),
             ),
           ],
