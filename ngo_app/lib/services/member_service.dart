@@ -112,7 +112,8 @@ class MemberService {
     return Member.fromJson(response);
   }
 
-  /// Update an existing member (admin-only).
+  /// Update an existing member (admin-only) and sync shared fields to any
+  /// linked `public.profile`.
   Future<Member> updateMember(Member member) async {
     final response = await _client
         .from(AppConstants.memberTable)
@@ -120,6 +121,18 @@ class MemberService {
         .eq('id', member.id)
         .select()
         .single();
+
+    await _client
+        .from(AppConstants.profileTable)
+        .update({
+          'name': member.name.trim(),
+          'mobile': member.mobile.trim(),
+          'photo': member.photo?.trim().isEmpty == true
+              ? null
+              : member.photo?.trim(),
+        })
+        .eq('member_id', member.id)
+        .isFilter('deleted_at', null);
 
     return Member.fromJson(response);
   }

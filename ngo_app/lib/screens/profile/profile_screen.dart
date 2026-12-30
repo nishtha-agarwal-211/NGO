@@ -319,8 +319,8 @@ class ProfileScreen extends ConsumerWidget {
                       _DetailRow(
                         icon: Icons.phone_outlined,
                         title: 'Mobile Number',
-                        value: profile?.mobile?.isNotEmpty == true
-                            ? profile!.mobile!
+                        value: profileData.mobile?.isNotEmpty == true
+                            ? profileData.mobile!
                             : 'Not provided',
                       ),
                       const Divider(height: 1, indent: 56),
@@ -349,7 +349,10 @@ class ProfileScreen extends ConsumerWidget {
                       context,
                       ref,
                       profile: profile,
+                      member: member,
                       fallbackName: displayName,
+                      fallbackMobile: profileData.mobile ?? '',
+                      fallbackPhotoUrl: profileData.photoUrl,
                     ),
                     icon: const Icon(Icons.edit_outlined, size: 18),
                     label: const Text('Edit My Profile'),
@@ -430,6 +433,8 @@ class ProfileScreen extends ConsumerWidget {
                         context,
                         ref,
                         member: member,
+                        fallbackPhoto: profile?.photo,
+                        fallbackPhotoUrl: profileData.photoUrl,
                       ),
                       icon: const Icon(Icons.edit_note_outlined, size: 18),
                       label: const Text('Edit My Member Details'),
@@ -596,22 +601,37 @@ class ProfileScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required UserProfile? profile,
+    required LinkedMember? member,
     required String fallbackName,
+    required String fallbackMobile,
+    required String? fallbackPhotoUrl,
   }) async {
+    final initialPhoto = (profile?.photo?.isNotEmpty == true)
+        ? profile!.photo
+        : member?.photo;
+
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => _EditOwnProfileSheet(
-        initialName: profile?.name ?? fallbackName,
-        initialMobile: profile?.mobile ?? '',
-        initialPhoto: profile?.photo,
-        initialPhotoUrl: profile?.photoUrl,
+        initialName:
+            profile?.name?.isNotEmpty == true ? profile!.name! : fallbackName,
+        initialMobile: profile?.mobile?.isNotEmpty == true
+            ? profile!.mobile!
+            : fallbackMobile,
+        initialPhoto: initialPhoto,
+        initialPhotoUrl: profile?.photoUrl ?? fallbackPhotoUrl,
+        linkedMember: member,
       ),
     );
 
     if (saved == true && context.mounted) {
       ref.invalidate(userProfileProvider);
+      if (member != null) {
+        ref.invalidate(memberListProvider);
+        ref.invalidate(memberDetailProvider);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profile updated successfully')),
       );
@@ -622,12 +642,18 @@ class ProfileScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required LinkedMember member,
+    String? fallbackPhoto,
+    String? fallbackPhotoUrl,
   }) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _EditLinkedMemberSheet(member: member),
+      builder: (_) => _EditLinkedMemberSheet(
+        member: member,
+        fallbackPhoto: fallbackPhoto,
+        fallbackPhotoUrl: fallbackPhotoUrl,
+      ),
     );
 
     if (saved == true && context.mounted) {
@@ -739,12 +765,14 @@ class _EditOwnProfileSheet extends ConsumerStatefulWidget {
   final String initialMobile;
   final String? initialPhoto;
   final String? initialPhotoUrl;
+  final LinkedMember? linkedMember;
 
   const _EditOwnProfileSheet({
     required this.initialName,
     required this.initialMobile,
     this.initialPhoto,
     this.initialPhotoUrl,
+    this.linkedMember,
   });
 
   @override
@@ -794,6 +822,7 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
         name: _nameController.text,
         mobile: _mobileController.text,
         photo: photo,
+        linkedMember: widget.linkedMember,
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -916,8 +945,14 @@ class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
 
 class _EditLinkedMemberSheet extends ConsumerStatefulWidget {
   final LinkedMember member;
+  final String? fallbackPhoto;
+  final String? fallbackPhotoUrl;
 
-  const _EditLinkedMemberSheet({required this.member});
+  const _EditLinkedMemberSheet({
+    required this.member,
+    this.fallbackPhoto,
+    this.fallbackPhotoUrl,
+  });
 
   @override
   ConsumerState<_EditLinkedMemberSheet> createState() =>
@@ -981,7 +1016,10 @@ class _EditLinkedMemberSheetState
 
     try {
       final authService = ref.read(authServiceProvider);
-      String? photo = _removedPhoto ? null : widget.member.photo;
+      final existingPhoto = widget.member.photo?.isNotEmpty == true
+          ? widget.member.photo
+          : widget.fallbackPhoto;
+      String? photo = _removedPhoto ? null : existingPhoto;
       if (_selectedPhoto != null) {
         photo = await authService.uploadLinkedMemberPhoto(
           widget.member.id,
@@ -1047,7 +1085,8 @@ class _EditLinkedMemberSheetState
               ],
               _ProfilePhotoPicker(
                 selectedPhoto: _selectedPhoto,
-                existingPhotoUrl: widget.member.photoUrl,
+                existingPhotoUrl:
+                    widget.member.photoUrl ?? widget.fallbackPhotoUrl,
                 removed: _removedPhoto,
                 onPicked: (file) => setState(() {
                   _selectedPhoto = file;

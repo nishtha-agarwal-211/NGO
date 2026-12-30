@@ -219,12 +219,15 @@ class AuthService {
   }
 
   /// F07: Update own `public.profile` fields (`name`, `mobile`, `photo`).
+  /// When [linkedMember] is provided, also syncs `name`, `mobile`, and `photo`
+  /// to the linked `public.member` record.
   /// Restricted fields (`role`, `member_id`, audit columns) are never sent and
   /// are enforced by PostgreSQL `protect_profile_fields()`.
   Future<UserProfile> updateOwnProfile({
     String? name,
     String? mobile,
     String? photo,
+    LinkedMember? linkedMember,
   }) async {
     final user = currentUser;
     if (user == null) {
@@ -244,11 +247,32 @@ class AuthService {
         .select()
         .single();
 
+    if (linkedMember != null) {
+      final syncedName = (name?.trim().isNotEmpty == true)
+          ? name!.trim()
+          : linkedMember.name;
+      final syncedMobile = (mobile?.trim().isNotEmpty == true)
+          ? mobile!.trim()
+          : linkedMember.mobile;
+      final syncedPhoto =
+          photo?.trim().isEmpty == true ? null : photo?.trim();
+
+      await _client
+          .from(AppConstants.memberTable)
+          .update({
+            'name': syncedName,
+            'mobile': syncedMobile,
+            'photo': syncedPhoto,
+          })
+          .eq('id', linkedMember.id);
+    }
+
     return UserProfile.fromJson(updated);
   }
 
   /// F07: Update own linked `public.member` personal fields
-  /// (`name`, `mobile`, `email`, `photo`, `date_of_birth`, `wedding_anniversary`).
+  /// (`name`, `mobile`, `email`, `photo`, `date_of_birth`, `wedding_anniversary`)
+  /// and sync `name`, `mobile`, and `photo` back to `public.profile`.
   /// Restricted fields (`role`, `is_active`, `notes`, `join_date`, audit columns)
   /// are never sent and are enforced by PostgreSQL `protect_member_fields()`.
   Future<LinkedMember> updateLinkedMember({
@@ -280,6 +304,15 @@ class AuthService {
         .eq('id', memberId)
         .select()
         .single();
+
+    await _client
+        .from(AppConstants.profileTable)
+        .update(UserProfile.toSelfUpdateJson(
+          name: name,
+          mobile: mobile,
+          photo: photo,
+        ))
+        .eq('id', user.id);
 
     return LinkedMember.fromJson(updated);
   }
