@@ -1,8 +1,10 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../config/constants.dart';
 import '../../config/router.dart';
 import '../../config/theme.dart';
 import '../../models/enums.dart';
@@ -24,6 +26,7 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isAdmin = ref.watch(isAdminProvider).value ?? false;
+    final profilePhotoUrl = ref.watch(userProfileProvider).value?.photoUrl;
 
     return Scaffold(
       appBar: AppBar(
@@ -76,7 +79,7 @@ class DashboardScreen extends ConsumerWidget {
             tooltip: 'Calendar',
           ),
           IconButton(
-            icon: const Icon(Icons.account_circle_outlined),
+            icon: _buildProfileActionIcon(context, profilePhotoUrl),
             onPressed: () => context.push(AppRoutes.profile),
             tooltip: 'My Profile',
           ),
@@ -85,6 +88,7 @@ class DashboardScreen extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
+          ref.invalidate(userProfileProvider);
           ref.invalidate(dashboardStatsProvider);
           ref.invalidate(upcomingEventsProvider);
           ref.invalidate(recentNewsProvider);
@@ -131,6 +135,26 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+
+  static Widget _buildProfileActionIcon(BuildContext context, String? photoUrl) {
+    if (photoUrl == null || photoUrl.isEmpty) {
+      return const Icon(Icons.account_circle_outlined);
+    }
+
+    return CachedNetworkImage(
+      imageUrl: photoUrl,
+      memCacheWidth: AppConstants.avatarCachePx,
+      memCacheHeight: AppConstants.avatarCachePx,
+      imageBuilder: (context, imageProvider) => CircleAvatar(
+        radius: 14,
+        backgroundImage: imageProvider,
+        backgroundColor:
+            AppTheme.dynamicPrimary(context).withValues(alpha: 0.12),
+      ),
+      placeholder: (_, __) => const Icon(Icons.account_circle_outlined),
+      errorWidget: (_, __, ___) => const Icon(Icons.account_circle_outlined),
     );
   }
 
@@ -724,22 +748,12 @@ class _UpcomingCelebrationsSection extends ConsumerWidget {
           ),
           child: ListTile(
             onTap: () => context.push('/members/${member.id}'),
-            leading: CircleAvatar(
-              backgroundColor: days == 0
-                  ? AppTheme.secondaryColor
-                  : primary.withValues(alpha: 0.12),
-              child: days == 0
-                  ? Text(
-                      entry.isBirthday ? '🎂' : '💍',
-                      style: const TextStyle(fontSize: 18),
-                    )
-                  : Icon(
-                      entry.isBirthday
-                          ? Icons.cake_outlined
-                          : Icons.favorite_outline,
-                      color: primary,
-                      size: 20,
-                    ),
+            leading: _buildCelebrationAvatar(
+              context,
+              member: member,
+              isBirthday: entry.isBirthday,
+              days: days,
+              primary: primary,
             ),
             title: Text(
               member.name,
@@ -784,6 +798,46 @@ class _UpcomingCelebrationsSection extends ConsumerWidget {
           ),
         );
       }).toList(),
+    );
+  }
+
+  Widget _buildCelebrationAvatar(
+    BuildContext context, {
+    required Member member,
+    required bool isBirthday,
+    required int days,
+    required Color primary,
+  }) {
+    final fallback = CircleAvatar(
+      backgroundColor:
+          days == 0 ? AppTheme.secondaryColor : primary.withValues(alpha: 0.12),
+      child: days == 0
+          ? Text(
+              isBirthday ? '🎂' : '💍',
+              style: const TextStyle(fontSize: 18),
+            )
+          : Icon(
+              isBirthday ? Icons.cake_outlined : Icons.favorite_outline,
+              color: primary,
+              size: 20,
+            ),
+    );
+
+    final photoUrl = member.photoUrl;
+    if (photoUrl == null || photoUrl.isEmpty) {
+      return fallback;
+    }
+
+    return CachedNetworkImage(
+      imageUrl: photoUrl,
+      memCacheWidth: AppConstants.avatarCachePx,
+      memCacheHeight: AppConstants.avatarCachePx,
+      imageBuilder: (context, imageProvider) => CircleAvatar(
+        backgroundImage: imageProvider,
+        backgroundColor: primary.withValues(alpha: 0.12),
+      ),
+      placeholder: (_, __) => fallback,
+      errorWidget: (_, __, ___) => fallback,
     );
   }
 }
