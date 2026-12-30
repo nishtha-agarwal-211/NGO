@@ -7,10 +7,10 @@ Add the newest entry first. Keep planned work separate from completed work.
   - `supabase/migrations/001_initial_schema.sql`: All 11 tables (`member`, `profile`, `donor`, `project`, `event`, `event_sheet`, `event_volunteer`, `donation`, `expense`, `media`, `news_item`) with UUIDs, `numeric` money columns, `created_at`/`updated_at`/`created_by`/`deleted_at`, and `donor.mobile` active uniqueness.
   - `supabase/migrations/002_rls_and_auth_triggers.sql`: `handle_new_user()` defaulting sign-ups to `viewer`, `F07` `BEFORE UPDATE` triggers (`protect_profile_fields`, `protect_member_fields`), and RLS enabled on every table.
   - `supabase/migrations/003_views_and_rpcs.sql`: Viewer-safe functions (`get_viewer_members`, `get_viewer_events`), India-time (`Asia/Kolkata`) celebration RPCs (`get_upcoming_birthdays`, `get_upcoming_anniversaries`), and role-aware `get_dashboard_stats()`.
-- Evidence: Migration files written; `supabase` CLI is not installed locally, so migrations have not yet been executed against the remote Supabase database.
-- Still untested: Applying the new migrations to a clean/reset Supabase project (removing test users/old tables) and verifying RLS/`F07` guards in PostgreSQL.
+- Evidence: Migration files `001`–`003` applied cleanly in Supabase SQL Editor after cleaning `public` schema and test users; `public.profile` verified with `role = 'admin'` for the admin account.
+- Still untested: End-to-end RLS/`F07` guard behavior from the Flutter client (to be verified during Step 2 and Step 7).
 - Blocker: None.
-- Next action: Reset the remote Supabase database (remove test users and old schema), apply `001`–`003`, promote the admin account in `public.profile`, and then proceed to Step 2 of `docs/ROADMAP.md` (Flutter auth & roles).
+- Next action: Commit `supabase/migrations/` and proceed to Step 2 of `docs/ROADMAP.md` (Flutter auth, Riverpod 3, GoRouter guards, and `F07` own-profile editing).
 - Related decisions: D02, D05, D06, D07
 
 ## 2026-12-30 — Move event videos to manual Google Drive links

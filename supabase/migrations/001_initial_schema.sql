@@ -1,410 +1,310 @@
--- ============================================================
+-- ============================================================================
 -- 001_initial_schema.sql
--- NGO Management App — Supabase Postgres Schema
--- ============================================================
+-- NGO Manager PRD v2.0 — Core PostgreSQL Schema (Single-NGO, Online-only v1.0)
+-- ============================================================================
 
--- Enable UUID generation
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- ============================================================
+-- ============================================================================
 -- ENUMS
--- ============================================================
+-- ============================================================================
 
-CREATE TYPE member_role AS ENUM ('admin', 'volunteer', 'member');
-CREATE TYPE donor_type AS ENUM ('one_time', 'recurring');
-CREATE TYPE donation_type AS ENUM ('cash', 'kind', 'service');
-CREATE TYPE project_type AS ENUM ('recurring', 'ongoing');
-CREATE TYPE project_status AS ENUM ('active', 'completed', 'paused');
-CREATE TYPE news_type AS ENUM ('article', 'video');
+CREATE TYPE public.app_role AS ENUM ('admin', 'viewer');
+CREATE TYPE public.donor_type AS ENUM ('one_time', 'recurring');
+CREATE TYPE public.donation_type AS ENUM ('cash', 'kind', 'service');
+CREATE TYPE public.project_type AS ENUM ('recurring', 'ongoing');
+CREATE TYPE public.project_status AS ENUM ('active', 'completed', 'paused');
+CREATE TYPE public.media_type AS ENUM ('photo', 'video');
+CREATE TYPE public.news_type AS ENUM ('article', 'clipping', 'video');
 
--- ============================================================
--- PROFILES (extends Supabase auth.users)
--- ============================================================
--- Maps Supabase Auth users to app roles.
--- Admin gets a profile on first setup; member profiles are
--- created when Admin adds a member with an email.
+-- ============================================================================
+-- SHARED TRIGGER FUNCTION FOR updated_at
+-- ============================================================================
 
-CREATE TABLE profiles (
-    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    role member_role NOT NULL DEFAULT 'member',
-    member_id UUID,  -- FK added after members table exists
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- ============================================================
--- MEMBERS
--- ============================================================
-
-CREATE TABLE members (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name TEXT NOT NULL,
-    photo_url TEXT,              -- Supabase Storage URL
-    photo_storage_path TEXT,    -- Storage path for deletion
-    mobile TEXT NOT NULL,
-    email TEXT,
-    address TEXT,
-    date_of_birth DATE,
-    wedding_anniversary DATE,
-    role member_role NOT NULL DEFAULT 'member',
-    join_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    notes TEXT,
-    tags TEXT[],                 -- e.g., ['cooking', 'driving', 'weekend-available']
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    auth_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE UNIQUE INDEX idx_members_mobile ON members(mobile);
-CREATE INDEX idx_members_dob ON members(date_of_birth);
-CREATE INDEX idx_members_anniversary ON members(wedding_anniversary);
-CREATE INDEX idx_members_name ON members(name);
-CREATE INDEX idx_members_auth_user ON members(auth_user_id);
-
--- Now add the FK from profiles → members
-ALTER TABLE profiles
-    ADD CONSTRAINT fk_profiles_member
-    FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL;
-
--- ============================================================
--- DONORS
--- ============================================================
-
-CREATE TABLE donors (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name TEXT NOT NULL,
-    mobile TEXT NOT NULL,
-    email TEXT,
-    address TEXT,
-    donor_type donor_type NOT NULL DEFAULT 'one_time',
-    notes TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE UNIQUE INDEX idx_donors_mobile ON donors(mobile);
-CREATE INDEX idx_donors_name ON donors(name);
-
--- ============================================================
--- PROJECTS
--- ============================================================
-
-CREATE TABLE projects (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name TEXT NOT NULL,
-    description TEXT,
-    category TEXT,              -- e.g., 'food', 'education', 'medical'
-    project_type project_type NOT NULL DEFAULT 'ongoing',
-    status project_status NOT NULL DEFAULT 'active',
-    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    end_date DATE,             -- NULL = open-ended
-    -- Recurrence fields (for recurring projects like Wednesday food donation)
-    recurrence_day_of_week INTEGER,   -- 0=Sunday, 1=Monday, ..., 3=Wednesday, etc.
-    recurrence_time TIME,
-    recurrence_location TEXT,
-    -- Campaign/ongoing fields
-    goal_description TEXT,     -- e.g., "Sponsor 50 students' school fees"
-    target_amount DECIMAL(12,2),
-    target_beneficiary_count INTEGER,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_projects_status ON projects(status);
-CREATE INDEX idx_projects_type ON projects(project_type);
-
--- ============================================================
--- EVENTS (instances of a project)
--- ============================================================
-
-CREATE TABLE events (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    title TEXT,                 -- auto-generated or custom
-    event_date DATE NOT NULL,
-    event_time TIME,
-    location TEXT,
-    beneficiary_count INTEGER DEFAULT 0,
-    beneficiary_details TEXT,  -- optional notes for school/medical cases
-    notes TEXT,                -- summary of the day
-    status TEXT NOT NULL DEFAULT 'upcoming',  -- upcoming, completed, cancelled
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_events_project ON events(project_id);
-CREATE INDEX idx_events_date ON events(event_date);
-CREATE INDEX idx_events_status ON events(status);
-
--- ============================================================
--- EVENT VOLUNTEERS (many-to-many: events ↔ members, plus ad-hoc)
--- ============================================================
-
-CREATE TABLE event_volunteers (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-    member_id UUID REFERENCES members(id) ON DELETE SET NULL,  -- NULL if ad-hoc
-    volunteer_name TEXT,       -- used when member_id is NULL (ad-hoc volunteer)
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_event_volunteers_event ON event_volunteers(event_id);
-CREATE INDEX idx_event_volunteers_member ON event_volunteers(member_id);
-
--- Ensure either member_id or volunteer_name is provided
-ALTER TABLE event_volunteers
-    ADD CONSTRAINT chk_volunteer_identity
-    CHECK (member_id IS NOT NULL OR volunteer_name IS NOT NULL);
-
--- ============================================================
--- DONATIONS
--- ============================================================
-
-CREATE TABLE donations (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    donor_id UUID NOT NULL REFERENCES donors(id) ON DELETE CASCADE,
-    project_id UUID REFERENCES projects(id) ON DELETE SET NULL,
-    event_id UUID REFERENCES events(id) ON DELETE SET NULL,
-    donation_type donation_type NOT NULL DEFAULT 'cash',
-    amount DECIMAL(12,2),        -- for cash donations
-    item_description TEXT,       -- for in-kind/service donations
-    donation_date DATE NOT NULL DEFAULT CURRENT_DATE,
-    notes TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_donations_donor ON donations(donor_id);
-CREATE INDEX idx_donations_project ON donations(project_id);
-CREATE INDEX idx_donations_event ON donations(event_id);
-CREATE INDEX idx_donations_date ON donations(donation_date);
-
--- ============================================================
--- EVENT EXPENSES (line items per event)
--- ============================================================
-
-CREATE TABLE event_expenses (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-    description TEXT NOT NULL,     -- e.g., "Rice - 50kg", "Transport"
-    amount DECIMAL(12,2) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_event_expenses_event ON event_expenses(event_id);
-
--- ============================================================
--- PHOTOS
--- ============================================================
-
-CREATE TABLE photos (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-    storage_path TEXT NOT NULL,      -- Supabase Storage path (full-size)
-    thumbnail_path TEXT,            -- Supabase Storage path (thumbnail)
-    url TEXT NOT NULL,              -- Public/signed URL for full-size
-    thumbnail_url TEXT,             -- Public/signed URL for thumbnail
-    caption TEXT,
-    is_featured BOOLEAN DEFAULT FALSE,  -- mark for use in news/public display
-    uploaded_by UUID REFERENCES auth.users(id),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_photos_event ON photos(event_id);
-
--- ============================================================
--- NEWS ITEMS (Press / Media Coverage)
--- ============================================================
-
-CREATE TABLE news_items (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    title TEXT NOT NULL,
-    source_name TEXT NOT NULL,      -- e.g., "Times of India", "Local TV Channel"
-    news_type news_type NOT NULL,
-    article_url TEXT,               -- URL of the online article
-    youtube_url TEXT,               -- YouTube video URL
-    clipping_image_url TEXT,        -- Supabase Storage URL for uploaded clipping photo
-    clipping_storage_path TEXT,     -- Storage path for clipping
-    linked_project_id UUID REFERENCES projects(id) ON DELETE SET NULL,
-    linked_event_id UUID REFERENCES events(id) ON DELETE SET NULL,
-    published_date DATE NOT NULL,
-    summary TEXT,                   -- optional short description
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_news_type ON news_items(news_type);
-CREATE INDEX idx_news_published ON news_items(published_date DESC);
-CREATE INDEX idx_news_source ON news_items(source_name);
-
--- ============================================================
--- UPDATED_AT TRIGGER (auto-update timestamps)
--- ============================================================
-
-CREATE OR REPLACE FUNCTION update_updated_at()
-RETURNS TRIGGER AS $$
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
 BEGIN
-    NEW.updated_at = NOW();
+    NEW.updated_at := NOW();
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$;
 
--- Apply to all tables with updated_at
-CREATE TRIGGER trg_profiles_updated BEFORE UPDATE ON profiles
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE TRIGGER trg_members_updated BEFORE UPDATE ON members
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE TRIGGER trg_donors_updated BEFORE UPDATE ON donors
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE TRIGGER trg_projects_updated BEFORE UPDATE ON projects
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE TRIGGER trg_events_updated BEFORE UPDATE ON events
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE TRIGGER trg_donations_updated BEFORE UPDATE ON donations
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
-CREATE TRIGGER trg_news_items_updated BEFORE UPDATE ON news_items
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+-- ============================================================================
+-- 1. MEMBER
+-- ============================================================================
 
--- ============================================================
--- ROW LEVEL SECURITY (RLS)
--- ============================================================
+CREATE TABLE public.member (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    mobile TEXT NOT NULL,
+    email TEXT,
+    photo TEXT,
+    date_of_birth DATE,
+    wedding_anniversary DATE,
+    role TEXT NOT NULL DEFAULT 'Member',
+    join_date DATE NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Kolkata')::date,
+    notes TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
 
--- Enable RLS on all tables
-ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE members ENABLE ROW LEVEL SECURITY;
-ALTER TABLE donors ENABLE ROW LEVEL SECURITY;
-ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
-ALTER TABLE events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE event_volunteers ENABLE ROW LEVEL SECURITY;
-ALTER TABLE donations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE event_expenses ENABLE ROW LEVEL SECURITY;
-ALTER TABLE photos ENABLE ROW LEVEL SECURITY;
-ALTER TABLE news_items ENABLE ROW LEVEL SECURITY;
+CREATE INDEX idx_member_active ON public.member (is_active) WHERE deleted_at IS NULL;
+CREATE INDEX idx_member_name ON public.member (name) WHERE deleted_at IS NULL;
+CREATE INDEX idx_member_dob ON public.member (date_of_birth) WHERE deleted_at IS NULL;
+CREATE INDEX idx_member_anniversary ON public.member (wedding_anniversary) WHERE deleted_at IS NULL;
 
--- Helper function: check if current user is admin
-CREATE OR REPLACE FUNCTION is_admin()
-RETURNS BOOLEAN AS $$
-BEGIN
-    RETURN EXISTS (
-        SELECT 1 FROM profiles
-        WHERE id = auth.uid() AND role = 'admin'
-    );
-END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+CREATE TRIGGER trg_member_updated_at
+    BEFORE UPDATE ON public.member
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- --------------------
--- PROFILES policies
--- --------------------
-CREATE POLICY "Admin full access to profiles"
-    ON profiles FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+-- ============================================================================
+-- 2. PROFILE (extends auth.users)
+-- ============================================================================
 
-CREATE POLICY "Users can read own profile"
-    ON profiles FOR SELECT
-    USING (id = auth.uid());
+CREATE TABLE public.profile (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    name TEXT,
+    photo TEXT,
+    mobile TEXT,
+    role public.app_role NOT NULL DEFAULT 'viewer',
+    member_id UUID REFERENCES public.member(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
 
--- --------------------
--- MEMBERS policies
--- --------------------
-CREATE POLICY "Admin full access to members"
-    ON members FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+CREATE UNIQUE INDEX idx_profile_member_id ON public.profile (member_id)
+    WHERE member_id IS NOT NULL AND deleted_at IS NULL;
 
-CREATE POLICY "Authenticated users can read all members"
-    ON members FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+CREATE TRIGGER trg_profile_updated_at
+    BEFORE UPDATE ON public.profile
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- --------------------
--- DONORS policies
--- --------------------
-CREATE POLICY "Admin full access to donors"
-    ON donors FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+-- ============================================================================
+-- 3. DONOR
+-- ============================================================================
 
-CREATE POLICY "Authenticated users can read donors"
-    ON donors FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+CREATE TABLE public.donor (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    mobile TEXT NOT NULL,
+    email TEXT,
+    address TEXT,
+    donor_type public.donor_type NOT NULL DEFAULT 'one_time',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
 
--- --------------------
--- PROJECTS policies
--- --------------------
-CREATE POLICY "Admin full access to projects"
-    ON projects FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+CREATE UNIQUE INDEX idx_donor_mobile_active ON public.donor (mobile) WHERE deleted_at IS NULL;
+CREATE INDEX idx_donor_name ON public.donor (name) WHERE deleted_at IS NULL;
 
-CREATE POLICY "Authenticated users can read projects"
-    ON projects FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+CREATE TRIGGER trg_donor_updated_at
+    BEFORE UPDATE ON public.donor
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- --------------------
--- EVENTS policies
--- --------------------
-CREATE POLICY "Admin full access to events"
-    ON events FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+-- ============================================================================
+-- 4. PROJECT
+-- ============================================================================
 
-CREATE POLICY "Authenticated users can read events"
-    ON events FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+CREATE TABLE public.project (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    type public.project_type NOT NULL DEFAULT 'ongoing',
+    status public.project_status NOT NULL DEFAULT 'active',
+    recurrence_rule TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
 
--- --------------------
--- EVENT VOLUNTEERS policies
--- --------------------
-CREATE POLICY "Admin full access to event_volunteers"
-    ON event_volunteers FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+CREATE INDEX idx_project_status ON public.project (status) WHERE deleted_at IS NULL;
 
-CREATE POLICY "Members can read event volunteers"
-    ON event_volunteers FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+CREATE TRIGGER trg_project_updated_at
+    BEFORE UPDATE ON public.project
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- --------------------
--- DONATIONS policies
--- --------------------
-CREATE POLICY "Admin full access to donations"
-    ON donations FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+-- ============================================================================
+-- 5. EVENT
+-- ============================================================================
 
-CREATE POLICY "Authenticated users can read donations"
-    ON donations FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+CREATE TABLE public.event (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL REFERENCES public.project(id) ON DELETE RESTRICT,
+    event_date DATE NOT NULL,
+    location TEXT,
+    beneficiary_count INTEGER NOT NULL DEFAULT 0 CHECK (beneficiary_count >= 0),
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
 
--- --------------------
--- EVENT EXPENSES policies (admin-only)
--- --------------------
-CREATE POLICY "Admin full access to event_expenses"
-    ON event_expenses FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+CREATE INDEX idx_event_project ON public.event (project_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_event_date ON public.event (event_date) WHERE deleted_at IS NULL;
 
--- --------------------
--- PHOTOS policies
--- --------------------
-CREATE POLICY "Admin full access to photos"
-    ON photos FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+CREATE TRIGGER trg_event_updated_at
+    BEFORE UPDATE ON public.event
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-CREATE POLICY "Authenticated users can read photos"
-    ON photos FOR SELECT
-    USING (auth.uid() IS NOT NULL);
+-- ============================================================================
+-- 6. EVENT_SHEET (admin-only Google Sheet link per event)
+-- ============================================================================
 
--- --------------------
--- NEWS ITEMS policies (public read!)
--- --------------------
-CREATE POLICY "Anyone can read news items"
-    ON news_items FOR SELECT
-    USING (TRUE);  -- No auth required for reading news
+CREATE TABLE public.event_sheet (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES public.event(id) ON DELETE CASCADE,
+    sheet_url TEXT NOT NULL,
+    title TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
 
-CREATE POLICY "Admin full access to news items"
-    ON news_items FOR ALL
-    USING (is_admin())
-    WITH CHECK (is_admin());
+CREATE INDEX idx_event_sheet_event ON public.event_sheet (event_id) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_event_sheet_updated_at
+    BEFORE UPDATE ON public.event_sheet
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 7. EVENT_VOLUNTEER
+-- ============================================================================
+
+CREATE TABLE public.event_volunteer (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES public.event(id) ON DELETE CASCADE,
+    member_id UUID NOT NULL REFERENCES public.member(id) ON DELETE CASCADE,
+    hours NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (hours >= 0),
+    role TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX idx_event_volunteer_unique ON public.event_volunteer (event_id, member_id)
+    WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_event_volunteer_updated_at
+    BEFORE UPDATE ON public.event_volunteer
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 8. DONATION
+-- ============================================================================
+
+CREATE TABLE public.donation (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    donor_id UUID NOT NULL REFERENCES public.donor(id) ON DELETE RESTRICT,
+    donation_date DATE NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Kolkata')::date,
+    type public.donation_type NOT NULL DEFAULT 'cash',
+    amount NUMERIC(12, 2) CHECK (amount IS NULL OR amount >= 0),
+    description TEXT,
+    project_id UUID REFERENCES public.project(id) ON DELETE SET NULL,
+    event_id UUID REFERENCES public.event(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_donation_amount_or_desc CHECK (
+        (type = 'cash' AND amount IS NOT NULL AND amount > 0)
+        OR (type IN ('kind', 'service') AND description IS NOT NULL AND length(trim(description)) > 0)
+    )
+);
+
+CREATE INDEX idx_donation_donor ON public.donation (donor_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_donation_date ON public.donation (donation_date) WHERE deleted_at IS NULL;
+CREATE INDEX idx_donation_event ON public.donation (event_id) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_donation_updated_at
+    BEFORE UPDATE ON public.donation
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 9. EXPENSE
+-- ============================================================================
+
+CREATE TABLE public.expense (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES public.event(id) ON DELETE CASCADE,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+    description TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE INDEX idx_expense_event ON public.expense (event_id) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_expense_updated_at
+    BEFORE UPDATE ON public.expense
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 10. MEDIA (R2 photos + Google Drive video links)
+-- ============================================================================
+
+CREATE TABLE public.media (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES public.event(id) ON DELETE CASCADE,
+    media_type public.media_type NOT NULL,
+    file_path TEXT,
+    external_url TEXT,
+    title TEXT,
+    thumbnail_path TEXT,
+    size_bytes BIGINT CHECK (size_bytes IS NULL OR size_bytes >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_media_location CHECK (
+        (media_type = 'photo' AND file_path IS NOT NULL)
+        OR (media_type = 'video' AND external_url IS NOT NULL)
+    )
+);
+
+CREATE INDEX idx_media_event ON public.media (event_id) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_media_updated_at
+    BEFORE UPDATE ON public.media
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 11. NEWS_ITEM (Press Archive — sign-in required)
+-- ============================================================================
+
+CREATE TABLE public.news_item (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title TEXT NOT NULL,
+    source TEXT NOT NULL,
+    published_date DATE NOT NULL,
+    type public.news_type NOT NULL,
+    link TEXT,
+    file_path TEXT,
+    project_id UUID REFERENCES public.project(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT chk_news_item_source CHECK (link IS NOT NULL OR file_path IS NOT NULL)
+);
+
+CREATE INDEX idx_news_item_published_date ON public.news_item (published_date DESC) WHERE deleted_at IS NULL;
+CREATE INDEX idx_news_item_type ON public.news_item (type) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER trg_news_item_updated_at
+    BEFORE UPDATE ON public.news_item
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
