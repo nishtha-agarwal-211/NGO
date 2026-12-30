@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,13 +6,16 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/event.dart';
 import '../../models/event_volunteer.dart';
 import '../../models/donation.dart';
 import '../../models/donor.dart';
 import '../../models/enums.dart';
+import '../../models/news_item.dart';
 import '../../services/event_service.dart';
+import '../../services/news_service.dart';
 import '../../services/project_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/donor_service.dart';
@@ -114,6 +118,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
     final sheetsAsync = widget.isAdmin
         ? ref.watch(eventSheetsProvider(widget.event.id))
         : const AsyncData(<EventSheet>[]);
+    final eventNewsAsync = ref.watch(eventNewsProvider(widget.event.id));
 
     return Scaffold(
       body: CustomScrollView(
@@ -236,6 +241,28 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                     color: AppTheme.secondaryColor,
                     onTap: () =>
                         context.push('/events/${widget.event.id}/photos'),
+                  ),
+
+                  // News & Press Coverage (Permitted for both Admin and Viewer)
+                  eventNewsAsync.when(
+                    data: (newsItems) {
+                      if (newsItems.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 20),
+                          _buildSectionHeader(
+                            context,
+                            'News & Press Coverage',
+                            Icons.newspaper_outlined,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildEventNewsList(context, newsItems),
+                        ],
+                      );
+                    },
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, __) => const SizedBox.shrink(),
                   ),
 
                   // Approved public donor names (Permitted for both Admin and Viewer — names only, never amounts)
@@ -685,6 +712,84 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                   },
                 ),
               ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildEventNewsList(BuildContext context, List<NewsItem> newsItems) {
+    final shortDate = DateFormat('MMM d, yyyy');
+
+    return Column(
+      children: newsItems.map((item) {
+        final thumbUrl = item.clippingImageUrl ?? item.youtubeThumbnailUrl;
+        final Color typeColor = switch (item.type) {
+          NewsType.video => AppTheme.videoIndicatorColor,
+          NewsType.clipping => AppTheme.secondaryDark,
+          NewsType.article => AppTheme.dynamicInfoAccent(context),
+        };
+        final IconData typeIcon = switch (item.type) {
+          NewsType.video => Icons.play_circle_outline,
+          NewsType.clipping => Icons.newspaper_outlined,
+          NewsType.article => Icons.article_outlined,
+        };
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: AppTheme.adaptiveCardDecoration(
+            context,
+            radius: AppTheme.radiusMedium,
+          ),
+          child: ListTile(
+            onTap: () => context.push('/news/${item.id}'),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 6,
+            ),
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              child: Container(
+                width: 52,
+                height: 52,
+                color: typeColor.withValues(alpha: 0.12),
+                child: thumbUrl != null && thumbUrl.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: thumbUrl,
+                        fit: BoxFit.cover,
+                        memCacheWidth: AppConstants.avatarCachePx,
+                        memCacheHeight: AppConstants.avatarCachePx,
+                        placeholder: (_, __) => Icon(typeIcon, color: typeColor),
+                        errorWidget: (_, __, ___) =>
+                            Icon(typeIcon, color: typeColor),
+                      )
+                    : Icon(typeIcon, color: typeColor),
+              ),
+            ),
+            title: Text(
+              item.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '${item.type.displayName} · ${item.source} · ${shortDate.format(item.publishedDate)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.dynamicTextSecondary(context),
+                ),
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right,
+              color: AppTheme.dynamicTextSecondary(context),
             ),
           ),
         );

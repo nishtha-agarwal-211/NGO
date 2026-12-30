@@ -11,7 +11,9 @@ import 'package:intl/intl.dart';
 import '../../config/constants.dart';
 import '../../config/theme.dart';
 import '../../models/enums.dart';
+import '../../models/event.dart';
 import '../../models/news_item.dart';
+import '../../services/event_service.dart';
 import '../../services/news_service.dart';
 import '../../services/project_service.dart';
 import '../../utils/error_utils.dart';
@@ -40,6 +42,8 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
   NewsType _type = NewsType.article;
   DateTime _publishedDate = DateTime.now();
   String? _projectId;
+  String? _eventId;
+  String? _originalEventId;
   String? _filePath;
   String? _originalFilePath;
   String? _clippingImageUrl;
@@ -77,6 +81,8 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
           _type = newsItem.type;
           _publishedDate = newsItem.publishedDate;
           _projectId = newsItem.projectId;
+          _eventId = newsItem.eventId;
+          _originalEventId = newsItem.eventId;
           _filePath = newsItem.filePath;
           _originalFilePath = newsItem.filePath;
           _clippingImageUrl = newsItem.clippingImageUrl;
@@ -95,6 +101,9 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
   Widget build(BuildContext context) {
     final projectsAsync = ref.watch(
       projectListProvider(const ProjectListParams()),
+    );
+    final eventsAsync = ref.watch(
+      eventListProvider(const EventListParams()),
     );
 
     return Scaffold(
@@ -258,9 +267,74 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
                               child: Text(p.name),
                             )),
                       ],
-                      onChanged: (value) =>
-                          setState(() => _projectId = value),
+                      onChanged: (value) => setState(() {
+                        _projectId = value;
+                        if (value != null && _eventId != null) {
+                          final events = eventsAsync.value ?? const <Event>[];
+                          final matchesProject = events.any(
+                            (e) => e.id == _eventId && e.projectId == value,
+                          );
+                          if (!matchesProject) {
+                            _eventId = null;
+                          }
+                        }
+                      }),
                     ),
+                    loading: () => const LinearProgressIndicator(),
+                    error: (_, __) => const SizedBox(),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Linked Event (optional)
+                  eventsAsync.when(
+                    data: (allEvents) {
+                      final filteredEvents = _projectId == null
+                          ? allEvents
+                          : allEvents
+                              .where((e) => e.projectId == _projectId)
+                              .toList();
+                      final validEventId =
+                          filteredEvents.any((e) => e.id == _eventId)
+                              ? _eventId
+                              : null;
+
+                      return DropdownButtonFormField<String?>(
+                        value: validEventId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Linked Event (optional)',
+                          prefixIcon: Icon(Icons.event_outlined),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('None'),
+                          ),
+                          ...filteredEvents.map(
+                            (e) => DropdownMenuItem<String?>(
+                              value: e.id,
+                              child: Text(
+                                e.displayTitle,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            _eventId = value;
+                            if (value != null && _projectId == null) {
+                              final selected = filteredEvents
+                                  .where((e) => e.id == value)
+                                  .firstOrNull;
+                              if (selected != null) {
+                                _projectId = selected.projectId;
+                              }
+                            }
+                          });
+                        },
+                      );
+                    },
                     loading: () => const LinearProgressIndicator(),
                     error: (_, __) => const SizedBox(),
                   ),
@@ -454,6 +528,7 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
         link: hasLink ? linkText : null,
         filePath: _filePath,
         projectId: _projectId,
+        eventId: _eventId,
         createdAt: now,
         updatedAt: now,
       );
@@ -474,6 +549,12 @@ class _NewsFormScreenState extends ConsumerState<NewsFormScreen> {
       ref.invalidate(newsListProvider);
       ref.invalidate(recentNewsProvider);
       ref.invalidate(newsAvailableYearsProvider);
+      if (_originalEventId != null) {
+        ref.invalidate(eventNewsProvider(_originalEventId!));
+      }
+      if (_eventId != null) {
+        ref.invalidate(eventNewsProvider(_eventId!));
+      }
       if (widget.isEditing) {
         ref.invalidate(newsDetailProvider(widget.newsId!));
       }

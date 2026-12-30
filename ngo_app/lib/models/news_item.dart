@@ -10,6 +10,7 @@ class NewsItem {
   final String? link;
   final String? filePath;
   final String? projectId;
+  final String? eventId;
   final DateTime createdAt;
   final DateTime updatedAt;
   final String? createdBy;
@@ -17,6 +18,7 @@ class NewsItem {
 
   // Joined / transient fields
   final String? projectName;
+  final String? eventName;
   final String? clippingImageUrl;
 
   const NewsItem({
@@ -28,16 +30,19 @@ class NewsItem {
     this.link,
     this.filePath,
     this.projectId,
+    this.eventId,
     required this.createdAt,
     required this.updatedAt,
     this.createdBy,
     this.deletedAt,
     this.projectName,
+    this.eventName,
     this.clippingImageUrl,
   });
 
   factory NewsItem.fromJson(Map<String, dynamic> json) {
     final projectObj = json['project'] as Map<String, dynamic>?;
+    final eventObj = json['event'] as Map<String, dynamic>?;
     return NewsItem(
       id: json['id'] as String,
       title: json['title'] as String,
@@ -47,6 +52,7 @@ class NewsItem {
       link: json['link'] as String?,
       filePath: json['file_path'] as String?,
       projectId: json['project_id'] as String?,
+      eventId: json['event_id'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
       createdBy: json['created_by'] as String?,
@@ -54,6 +60,7 @@ class NewsItem {
           ? DateTime.parse(json['deleted_at'] as String)
           : null,
       projectName: projectObj?['name'] as String?,
+      eventName: eventObj?['name'] as String?,
     );
   }
 
@@ -66,6 +73,7 @@ class NewsItem {
       'link': link,
       'file_path': filePath,
       'project_id': projectId,
+      'event_id': eventId,
     };
   }
 
@@ -78,11 +86,13 @@ class NewsItem {
     String? link,
     String? filePath,
     String? projectId,
+    String? eventId,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? createdBy,
     DateTime? deletedAt,
     String? projectName,
+    String? eventName,
     String? clippingImageUrl,
   }) {
     return NewsItem(
@@ -94,11 +104,13 @@ class NewsItem {
       link: link ?? this.link,
       filePath: filePath ?? this.filePath,
       projectId: projectId ?? this.projectId,
+      eventId: eventId ?? this.eventId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       createdBy: createdBy ?? this.createdBy,
       deletedAt: deletedAt ?? this.deletedAt,
       projectName: projectName ?? this.projectName,
+      eventName: eventName ?? this.eventName,
       clippingImageUrl: clippingImageUrl ?? this.clippingImageUrl,
     );
   }

@@ -33,7 +33,7 @@ class NewsService {
   }) async {
     var query = _client
         .from(AppConstants.newsItemTable)
-        .select('*, project(name)')
+        .select('*, project(name), event(name)')
         .isFilter('deleted_at', null);
 
     if (typeFilter != null) {
@@ -79,11 +79,27 @@ class NewsService {
     return years.toList()..sort((a, b) => b.compareTo(a));
   }
 
+  /// Fetch all non-deleted news items linked to a specific [eventId].
+  Future<List<NewsItem>> getNewsForEvent(String eventId) async {
+    final response = await _client
+        .from(AppConstants.newsItemTable)
+        .select('*, project(name), event(name)')
+        .eq('event_id', eventId)
+        .isFilter('deleted_at', null)
+        .order('published_date', ascending: false);
+
+    final items = (response as List)
+        .map((json) => NewsItem.fromJson(json as Map<String, dynamic>))
+        .toList();
+
+    return _resolveClippingUrls(items);
+  }
+
   /// Fetch a single non-deleted news item by ID.
   Future<NewsItem?> getNewsItemById(String id) async {
     final response = await _client
         .from(AppConstants.newsItemTable)
-        .select('*, project(name)')
+        .select('*, project(name), event(name)')
         .eq('id', id)
         .isFilter('deleted_at', null)
         .maybeSingle();
@@ -342,4 +358,9 @@ final newsDetailProvider =
 
 final recentNewsProvider = FutureProvider<List<NewsItem>>((ref) async {
   return ref.watch(newsServiceProvider).getRecentNews();
+});
+
+final eventNewsProvider =
+    FutureProvider.family<List<NewsItem>, String>((ref, eventId) async {
+  return ref.watch(newsServiceProvider).getNewsForEvent(eventId);
 });
