@@ -8,12 +8,13 @@ import 'package:table_calendar/table_calendar.dart';
 import '../../config/theme.dart';
 import '../../models/event.dart';
 import '../../models/enums.dart';
+import '../../services/auth_service.dart';
 import '../../services/event_service.dart';
+import '../../utils/error_utils.dart';
 import '../../widgets/scale_tap_wrapper.dart';
 
 /// Calendar screen showing all events across projects.
-/// Uses table_calendar for the calendar widget with event dots,
-/// and shows a list of events for the selected day below.
+/// Viewers see permitted fields via `get_viewer_events()` without admin actions.
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
 
@@ -27,6 +28,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   DateTime _selectedDay = DateTime.now();
   Map<DateTime, List<Event>> _eventMap = {};
   bool _isLoading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -35,13 +37,21 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   Future<void> _loadEvents() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       final firstDay = DateTime(_focusedDay.year, _focusedDay.month - 1, 1);
       final lastDay = DateTime(_focusedDay.year, _focusedDay.month + 2, 0);
 
+      final isAdmin = await ref.read(isAdminProvider.future);
       final service = ref.read(eventServiceProvider);
-      final map = await service.getEventsForCalendar(firstDay, lastDay);
+      final map = await service.getEventsForCalendar(
+        firstDay,
+        lastDay,
+        isAdmin: isAdmin,
+      );
 
       if (mounted) {
         setState(() {
@@ -51,7 +61,10 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _error = ErrorUtils.friendlyMessage(e);
+          _isLoading = false;
+        });
       }
     }
   }
@@ -65,6 +78,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   Widget build(BuildContext context) {
     final selectedEvents = _getEventsForDay(_selectedDay);
     final primary = Theme.of(context).colorScheme.primary;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -81,11 +95,12 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               _loadEvents();
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: 'Add Event',
-            onPressed: () => context.push('/events/add'),
-          ),
+          if (isAdmin)
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: 'Add Event',
+              onPressed: () => context.push('/events/add'),
+            ),
         ],
       ),
       body: Column(
@@ -169,14 +184,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   fontWeight: FontWeight.w700,
                   color: AppTheme.dynamicTextPrimary(context),
                 ),
-                leftChevronIcon: Icon(
-                  Icons.chevron_left,
-                  color: primary,
-                ),
-                rightChevronIcon: Icon(
-                  Icons.chevron_right,
-                  color: primary,
-                ),
+                leftChevronIcon: Icon(Icons.chevron_left, color: primary),
+                rightChevronIcon: Icon(Icons.chevron_right, color: primary),
               ),
               daysOfWeekStyle: DaysOfWeekStyle(
                 weekdayStyle: GoogleFonts.inter(
@@ -245,14 +254,33 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : selectedEvents.isEmpty
-                    ? _buildEmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: selectedEvents.length,
-                        itemBuilder: (context, index) =>
-                            _buildEventCard(selectedEvents[index]),
-                      ),
+                : _error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _error!,
+                              style: const TextStyle(color: AppTheme.errorColor),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _loadEvents,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : selectedEvents.isEmpty
+                        ? _buildEmptyState()
+                        : ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            itemCount: selectedEvents.length,
+                            itemBuilder: (context, index) =>
+                                _buildEventTile(selectedEvents[index]),
+                          ),
           ),
         ],
       ),
@@ -265,35 +293,27 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            Icons.event_available,
-            size: 56,
+            Icons.event_available_outlined,
+            size: 40,
             color: AppTheme.dynamicTextHint(context),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Text(
             'No events on this day',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 8),
-          TextButton.icon(
-            onPressed: () => context.push('/events/add'),
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add Event'),
-            style: TextButton.styleFrom(
-              foregroundColor: AppTheme.infoAccent,
-            ),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.dynamicTextSecondary(context),
+                ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEventCard(Event event) {
-    final effectiveStatus = event.effectiveStatus;
-    final statusColor = _getStatusColor(effectiveStatus);
-    final timeDisplay = event.formattedTimeRange.isNotEmpty
-        ? event.formattedTimeRange
-        : (event.eventTime != null ? _formatTime(event.eventTime!) : '');
+  Widget _buildEventTile(Event event) {
+    final status = event.effectiveStatus;
+    final statusColor = status == EventStatus.upcoming
+        ? AppTheme.primaryColor
+        : AppTheme.successColor;
 
     return ScaleTapWrapper(
       onTap: () => context.push('/events/${event.id}'),
@@ -308,138 +328,62 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         ),
         child: Row(
           children: [
-            // Status indicator
             Container(
               width: 4,
-              height: 48,
+              height: 44,
               decoration: BoxDecoration(
                 color: statusColor,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-            const SizedBox(width: 14),
-            // Event info
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    event.displayTitle,
+                    event.projectName ?? event.displayTitle,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      if (event.projectName != null) ...[
-                        Icon(
-                          Icons.folder_outlined,
-                          size: 14,
-                          color: AppTheme.dynamicTextHint(context),
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            event.projectName!,
-                            style: Theme.of(context).textTheme.bodySmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                      if (timeDisplay.isNotEmpty) ...[
-                        const SizedBox(width: 12),
-                        Icon(
-                          Icons.access_time,
-                          size: 14,
-                          color: AppTheme.dynamicTextHint(context),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          timeDisplay,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                      if (event.location != null) ...[
-                        const SizedBox(width: 12),
+                      if (event.location != null && event.location!.isNotEmpty) ...[
                         Icon(
                           Icons.location_on_outlined,
-                          size: 14,
+                          size: 13,
                           color: AppTheme.dynamicTextHint(context),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 3),
                         Flexible(
                           child: Text(
                             event.location!,
                             style: Theme.of(context).textTheme.bodySmall,
-                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        const SizedBox(width: 10),
                       ],
+                      if (event.beneficiaryCount > 0)
+                        Text(
+                          '${event.beneficiaryCount} served',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.infoAccent,
+                          ),
+                        ),
                     ],
                   ),
                 ],
               ),
             ),
-            // Status badge
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-              ),
-              child: Text(
-                effectiveStatus.displayName,
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: statusColor,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right,
-              size: 20,
-              color: AppTheme.dynamicTextHint(context),
-            ),
+            const Icon(Icons.chevron_right, size: 20),
           ],
         ),
       ),
     );
   }
-
-  Color _getStatusColor(EventStatus status) {
-    switch (status) {
-      case EventStatus.upcoming:
-        return Theme.of(context).colorScheme.primary;
-      case EventStatus.completed:
-        return AppTheme.successColor;
-      case EventStatus.cancelled:
-        return AppTheme.errorColor;
-    }
-  }
-
-  String _formatTime(String timeStr) {
-    try {
-      final parts = timeStr.split(':');
-      if (parts.length >= 2) {
-        final hour = int.parse(parts[0]);
-        final minute = int.parse(parts[1]);
-        final tod = TimeOfDay(hour: hour, minute: minute);
-        final period = tod.period == DayPeriod.am ? 'AM' : 'PM';
-        final h = tod.hourOfPeriod == 0 ? 12 : tod.hourOfPeriod;
-        return '$h:${minute.toString().padLeft(2, '0')} $period';
-      }
-    } catch (_) {}
-    return timeStr;
-  }
 }
-

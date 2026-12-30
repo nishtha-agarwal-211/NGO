@@ -631,18 +631,20 @@ class _EventCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (event.formattedTimeRange.isNotEmpty || event.eventTime != null) ...[
+                if (event.location != null && event.location!.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Icon(Icons.access_time,
+                  Icon(Icons.location_on_outlined,
                       size: 14, color: AppTheme.dynamicTextHint(context)),
                   const SizedBox(width: 2),
-                  Text(
-                    event.formattedTimeRange.isNotEmpty
-                        ? event.formattedTimeRange
-                        : event.eventTime!,
-                    style: TextStyle(
-                      color: AppTheme.dynamicTextHint(context),
-                      fontSize: 11,
+                  Flexible(
+                    child: Text(
+                      event.location!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppTheme.dynamicTextHint(context),
+                        fontSize: 11,
+                      ),
                     ),
                   ),
                 ],

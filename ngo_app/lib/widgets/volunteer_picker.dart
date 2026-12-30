@@ -5,14 +5,12 @@ import 'package:google_fonts/google_fonts.dart';
 import '../config/theme.dart';
 import '../services/member_service.dart';
 
-/// Volunteer picker widget — lets admin select members from the directory
-/// or type ad-hoc volunteer names.
+/// Volunteer picker widget — lets admin select a member from the directory
+/// and record their volunteer hours and optional role for an event (PRD v2.0).
 class VolunteerPicker extends ConsumerStatefulWidget {
-  /// Callback when a member is selected from the list.
-  final void Function(String memberId, String memberName) onMemberSelected;
-
-  /// Callback when an ad-hoc volunteer name is entered.
-  final void Function(String name) onAdHocAdded;
+  /// Callback when a member is selected with hours and optional role.
+  final void Function(String memberId, String memberName, double hours, String? role)
+      onMemberSelected;
 
   /// Member IDs to exclude from the picker (already assigned).
   final Set<String> excludeMemberIds;
@@ -20,7 +18,6 @@ class VolunteerPicker extends ConsumerStatefulWidget {
   const VolunteerPicker({
     super.key,
     required this.onMemberSelected,
-    required this.onAdHocAdded,
     this.excludeMemberIds = const {},
   });
 
@@ -30,15 +27,27 @@ class VolunteerPicker extends ConsumerStatefulWidget {
 
 class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
   final _searchController = TextEditingController();
-  final _adHocController = TextEditingController();
-  bool _showAdHocField = false;
+  final _hoursController = TextEditingController(text: '2');
+  final _roleController = TextEditingController();
   String _searchQuery = '';
 
   @override
   void dispose() {
     _searchController.dispose();
-    _adHocController.dispose();
+    _hoursController.dispose();
+    _roleController.dispose();
     super.dispose();
+  }
+
+  double get _parsedHours {
+    final val = double.tryParse(_hoursController.text.trim());
+    if (val == null || val < 0) return 0;
+    return val;
+  }
+
+  String? get _parsedRole {
+    final text = _roleController.text.trim();
+    return text.isEmpty ? null : text;
   }
 
   @override
@@ -47,115 +56,80 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ─── Header row ─────────────────────────────────────────
+        Text(
+          'Add Volunteer',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        const SizedBox(height: 10),
+
+        // Hours & Role inputs
         Row(
           children: [
-            Expanded(
-              child: Text(
-                'Add Volunteer',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+            SizedBox(
+              width: 110,
+              child: TextFormField(
+                controller: _hoursController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Hours',
+                  prefixIcon: Icon(Icons.schedule, size: 18),
+                  isDense: true,
+                ),
               ),
             ),
-            TextButton.icon(
-              onPressed: () => setState(() {
-                _showAdHocField = !_showAdHocField;
-                if (!_showAdHocField) _adHocController.clear();
-              }),
-              icon: Icon(
-                _showAdHocField ? Icons.person : Icons.person_add_alt_1,
-                size: 18,
-              ),
-              label: Text(_showAdHocField ? 'From Members' : 'Type Name'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppTheme.infoAccent,
-                textStyle: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextFormField(
+                controller: _roleController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Role (optional)',
+                  hintText: 'e.g., Coordinator',
+                  isDense: true,
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // ─── Ad-hoc name entry ──────────────────────────────────
-        if (_showAdHocField) ...[
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _adHocController,
-                  textCapitalization: TextCapitalization.words,
-                  style: TextStyle(color: AppTheme.dynamicTextPrimary(context)),
-                  decoration: InputDecoration(
-                    hintText: 'Enter volunteer name',
-                    hintStyle: TextStyle(color: AppTheme.dynamicTextHint(context)),
-                    prefixIcon: Icon(Icons.person_outline, size: 20, color: AppTheme.dynamicTextHint(context)),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                  ),
-                  onFieldSubmitted: (value) {
-                    if (value.trim().isNotEmpty) {
-                      widget.onAdHocAdded(value.trim());
-                      _adHocController.clear();
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 44,
-                child: ElevatedButton(
-                  onPressed: () {
-                    final name = _adHocController.text.trim();
-                    if (name.isNotEmpty) {
-                      widget.onAdHocAdded(name);
-                      _adHocController.clear();
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.infoAccent,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                  ),
-                  child: const Icon(Icons.add, size: 20),
-                ),
-              ),
-            ],
-          ),
-        ] else ...[
-          // ─── Member search + list ─────────────────────────────
-          TextFormField(
-            controller: _searchController,
-            style: TextStyle(color: AppTheme.dynamicTextPrimary(context)),
-            decoration: InputDecoration(
-              hintText: 'Search members...',
-              hintStyle: TextStyle(color: AppTheme.dynamicTextHint(context)),
-              prefixIcon: Icon(Icons.search, size: 20, color: AppTheme.dynamicTextHint(context)),
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: Icon(Icons.clear, size: 18, color: AppTheme.dynamicTextHint(context)),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _searchQuery = '');
-                      },
-                    )
-                  : null,
+        // Member search
+        TextFormField(
+          controller: _searchController,
+          style: TextStyle(color: AppTheme.dynamicTextPrimary(context)),
+          decoration: InputDecoration(
+            hintText: 'Search active members...',
+            hintStyle: TextStyle(color: AppTheme.dynamicTextHint(context)),
+            prefixIcon: Icon(
+              Icons.search,
+              size: 20,
+              color: AppTheme.dynamicTextHint(context),
             ),
-            onChanged: (v) => setState(() => _searchQuery = v),
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
+            ),
+            suffixIcon: _searchQuery.isNotEmpty
+                ? IconButton(
+                    icon: Icon(
+                      Icons.clear,
+                      size: 18,
+                      color: AppTheme.dynamicTextHint(context),
+                    ),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  )
+                : null,
           ),
-          const SizedBox(height: 8),
-          _buildMemberList(),
-        ],
+          onChanged: (v) => setState(() => _searchQuery = v),
+        ),
+        const SizedBox(height: 8),
+        _buildMemberList(),
       ],
     );
   }
@@ -183,7 +157,7 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
             child: Text(
               _searchQuery.isNotEmpty
                   ? 'No matching members found'
-                  : 'All members are already added',
+                  : 'All active members are already added',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           );
@@ -196,7 +170,8 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
           child: ListView.separated(
             shrinkWrap: true,
             itemCount: available.length,
-            separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.dynamicBorder(context)),
+            separatorBuilder: (_, __) =>
+                Divider(height: 1, color: AppTheme.dynamicBorder(context)),
             itemBuilder: (context, index) {
               final member = available[index];
               return ListTile(
@@ -233,11 +208,19 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
                     color: AppTheme.infoAccent,
                     size: 24,
                   ),
-                  onPressed: () =>
-                      widget.onMemberSelected(member.id, member.name),
+                  onPressed: () => widget.onMemberSelected(
+                    member.id,
+                    member.name,
+                    _parsedHours,
+                    _parsedRole,
+                  ),
                 ),
-                onTap: () =>
-                    widget.onMemberSelected(member.id, member.name),
+                onTap: () => widget.onMemberSelected(
+                  member.id,
+                  member.name,
+                  _parsedHours,
+                  _parsedRole,
+                ),
               );
             },
           ),
@@ -266,4 +249,3 @@ class _VolunteerPickerState extends ConsumerState<VolunteerPicker> {
     );
   }
 }
-

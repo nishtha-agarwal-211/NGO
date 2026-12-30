@@ -12,8 +12,8 @@ import '../../services/event_service.dart';
 import '../../services/project_service.dart';
 import '../../utils/error_utils.dart';
 
-/// Create/edit event form with project selection, date, time, location,
-/// beneficiary details, and notes.
+/// Create/edit event form matching `public.event` (PRD v2.0).
+/// Requires project and date; preserves form state on save failure and offers Retry.
 class EventFormScreen extends ConsumerStatefulWidget {
   final String? eventId;
   final String? projectId;
@@ -28,20 +28,16 @@ class EventFormScreen extends ConsumerStatefulWidget {
 
 class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
   final _locationController = TextEditingController();
   final _beneficiaryCountController = TextEditingController();
-  final _beneficiaryDetailsController = TextEditingController();
   final _notesController = TextEditingController();
 
   String? _selectedProjectId;
-  DateTime _eventDate = DateTime.now();
-  TimeOfDay? _eventTime;
-  TimeOfDay? _eventEndTime;
-  EventStatus _status = EventStatus.upcoming;
+  DateTime _eventDate = Event.todayIst;
 
   bool _isSaving = false;
   bool _isLoaded = false;
+  String? _saveError;
 
   @override
   void initState() {
@@ -51,10 +47,8 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   @override
   void dispose() {
-    _titleController.dispose();
     _locationController.dispose();
     _beneficiaryCountController.dispose();
-    _beneficiaryDetailsController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -62,33 +56,12 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   void _loadEvent(Event event) {
     if (_isLoaded) return;
     _isLoaded = true;
-    _titleController.text = event.title ?? '';
     _locationController.text = event.location ?? '';
     _beneficiaryCountController.text =
         event.beneficiaryCount > 0 ? event.beneficiaryCount.toString() : '';
-    _beneficiaryDetailsController.text = event.beneficiaryDetails ?? '';
     _notesController.text = event.notes ?? '';
     _selectedProjectId = event.projectId;
     _eventDate = event.eventDate;
-    _status = event.status;
-    if (event.eventTime != null) {
-      final parts = event.eventTime!.split(':');
-      if (parts.length >= 2) {
-        _eventTime = TimeOfDay(
-          hour: int.parse(parts[0]),
-          minute: int.parse(parts[1]),
-        );
-      }
-    }
-    if (event.eventEndTime != null) {
-      final parts = event.eventEndTime!.split(':');
-      if (parts.length >= 2) {
-        _eventEndTime = TimeOfDay(
-          hour: int.parse(parts[0]),
-          minute: int.parse(parts[1]),
-        );
-      }
-    }
   }
 
   @override
@@ -112,7 +85,21 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         ),
         error: (e, _) => Scaffold(
           appBar: AppBar(title: const Text('Edit Event')),
-          body: Center(child: Text(ErrorUtils.friendlyMessage(e))),
+          body: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(ErrorUtils.friendlyMessage(e)),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () =>
+                      ref.invalidate(eventDetailProvider(widget.eventId!)),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -121,7 +108,6 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   }
 
   Widget _buildForm(BuildContext context, Event? existing) {
-    // Fetch projects for dropdown
     final projectsAsync = ref.watch(
       projectListProvider(
         const ProjectListParams(statusFilter: ProjectStatus.active),
@@ -137,108 +123,78 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (_saveError != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: AppTheme.errorColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                  border: Border.all(
+                    color: AppTheme.errorColor.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: AppTheme.errorColor),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _saveError!,
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          color: AppTheme.errorColor,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _isSaving ? null : () => _save(existing),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             // ─── Project selector ──────────────────────────────
-            _buildSectionHeader('Project'),
+            _buildSectionHeader('Project *'),
             const SizedBox(height: 8),
             projectsAsync.when(
               data: (projects) => _buildProjectDropdown(projects),
               loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text('Error loading projects: $e'),
+              error: (e, _) => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      ErrorUtils.friendlyMessage(e),
+                      style: const TextStyle(color: AppTheme.errorColor),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref.invalidate(projectListProvider),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 20),
 
-            // ─── Title ─────────────────────────────────────────
-            TextFormField(
-              controller: _titleController,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Event Title (optional)',
-                prefixIcon: Icon(Icons.title),
-                hintText: 'Auto-generated if empty',
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // ─── Date and Time ─────────────────────────────────
+            // ─── Date ──────────────────────────────────────────
             InkWell(
               onTap: _pickEventDate,
               borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
               child: InputDecorator(
                 decoration: const InputDecoration(
-                  labelText: 'Event Date',
+                  labelText: 'Event Date *',
                   prefixIcon: Icon(Icons.calendar_today),
                 ),
                 child: Text(
                   DateFormat('EEE, MMM d, yyyy').format(_eventDate),
-                  style: GoogleFonts.inter(color: AppTheme.textPrimary),
+                  style: GoogleFonts.inter(
+                    color: AppTheme.dynamicTextPrimary(context),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _pickEventTime(isStart: true),
-                    borderRadius:
-                        BorderRadius.circular(AppTheme.radiusMedium),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Start Time',
-                        prefixIcon: const Icon(Icons.access_time),
-                        suffixIcon: _eventTime != null
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () =>
-                                    setState(() => _eventTime = null),
-                              )
-                            : null,
-                      ),
-                      child: Text(
-                        _eventTime != null
-                            ? _eventTime!.format(context)
-                            : 'N/A',
-                        style: GoogleFonts.inter(
-                          color: _eventTime != null
-                              ? AppTheme.textPrimary
-                              : AppTheme.textHint,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _pickEventTime(isStart: false),
-                    borderRadius:
-                        BorderRadius.circular(AppTheme.radiusMedium),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'End Time',
-                        prefixIcon: const Icon(Icons.access_time_filled),
-                        suffixIcon: _eventEndTime != null
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () =>
-                                    setState(() => _eventEndTime = null),
-                              )
-                            : null,
-                      ),
-                      child: Text(
-                        _eventEndTime != null
-                            ? _eventEndTime!.format(context)
-                            : 'N/A',
-                        style: GoogleFonts.inter(
-                          color: _eventEndTime != null
-                              ? AppTheme.textPrimary
-                              : AppTheme.textHint,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
             ),
             const SizedBox(height: 16),
 
@@ -251,69 +207,28 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                 prefixIcon: Icon(Icons.location_on_outlined),
               ),
             ),
-            const SizedBox(height: 24),
-
-            // ─── Status (edit mode only) ───────────────────────
-            if (widget.isEditing) ...[
-              _buildSectionHeader('Status'),
-              const SizedBox(height: 8),
-              SegmentedButton<EventStatus>(
-                segments: EventStatus.values
-                    .map(
-                      (s) => ButtonSegment(
-                        value: s,
-                        label: Text(s.displayName),
-                        icon: Icon(_statusIcon(s)),
-                      ),
-                    )
-                    .toList(),
-                selected: {_status},
-                onSelectionChanged: (s) => setState(() => _status = s.first),
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-              const SizedBox(height: 24),
-            ],
+            const SizedBox(height: 16),
 
             // ─── Beneficiaries ─────────────────────────────────
-            _buildSectionHeader('Beneficiaries'),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _beneficiaryCountController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Count',
-                      prefixIcon: Icon(Icons.people_outlined),
-                    ),
-                    validator: (v) {
-                      if (v != null && v.isNotEmpty) {
-                        if (int.tryParse(v) == null) {
-                          return 'Invalid';
-                        }
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
             TextFormField(
-              controller: _beneficiaryDetailsController,
-              maxLines: 2,
-              textCapitalization: TextCapitalization.sentences,
+              controller: _beneficiaryCountController,
+              keyboardType: TextInputType.number,
               decoration: const InputDecoration(
-                labelText: 'Beneficiary Details (optional)',
-                prefixIcon: Icon(Icons.info_outline),
-                hintText: 'e.g., School name, ward number',
-                alignLabelWithHint: true,
+                labelText: 'Beneficiary Count',
+                prefixIcon: Icon(Icons.groups_outlined),
+                hintText: '0',
               ),
+              validator: (v) {
+                if (v != null && v.trim().isNotEmpty) {
+                  final parsed = int.tryParse(v.trim());
+                  if (parsed == null || parsed < 0) {
+                    return 'Enter a valid non-negative number';
+                  }
+                }
+                return null;
+              },
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
 
             // ─── Notes ─────────────────────────────────────────
             TextFormField(
@@ -321,121 +236,63 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
               maxLines: 3,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
-                labelText: 'Event Notes (optional)',
+                labelText: 'Internal Notes (admin-only, optional)',
                 prefixIcon: Icon(Icons.notes_outlined),
-                hintText: 'Summary of the day, observations...',
                 alignLabelWithHint: true,
               ),
             ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          child: SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
-              onPressed: _isSaving ? null : () => _saveEvent(existing),
-              icon: _isSaving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.check),
-              label:
-                  Text(widget.isEditing ? 'Update Event' : 'Create Event'),
+            const SizedBox(height: 32),
+
+            // ─── Save Button ───────────────────────────────────
+            SizedBox(
+              height: 52,
+              child: ElevatedButton.icon(
+                onPressed: _isSaving ? null : () => _save(existing),
+                icon: _isSaving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: Text(
+                  _isSaving
+                      ? 'Saving...'
+                      : (widget.isEditing ? 'Update Event' : 'Create Event'),
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildProjectDropdown(List<Project> projects) {
+    final validSelection = projects.any((p) => p.id == _selectedProjectId)
+        ? _selectedProjectId
+        : null;
+
     return DropdownButtonFormField<String>(
-      value: _selectedProjectId,
+      value: validSelection,
       decoration: const InputDecoration(
-        labelText: 'Select Project',
         prefixIcon: Icon(Icons.folder_outlined),
+        hintText: 'Select a project',
       ),
-      isExpanded: true,
-      items: projects.map((p) {
-        return DropdownMenuItem(
-          value: p.id,
-          child: Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.only(right: 10),
-                decoration: BoxDecoration(
-                  color: p.isRecurring
-                      ? AppTheme.secondaryColor
-                      : AppTheme.infoAccent,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  p.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 14),
-                ),
-              ),
-              if (p.isRecurring)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Icon(
-                    Icons.repeat,
-                    size: 16,
-                    color: AppTheme.textHint,
-                  ),
-                ),
-            ],
-          ),
-        );
-      }).toList(),
-      validator: (v) => v == null ? 'Please select a project' : null,
-      onChanged: (v) {
-        setState(() => _selectedProjectId = v);
-        // If user selects a project, auto-fill location and recurrence times
-        if (v != null) {
-          final project = projects.firstWhere((p) => p.id == v);
-          if (project.recurrenceLocation != null &&
-              _locationController.text.isEmpty) {
-            _locationController.text = project.recurrenceLocation!;
-          }
-          if (project.recurrenceTime != null && _eventTime == null) {
-            final parts = project.recurrenceTime!.split(':');
-            if (parts.length >= 2) {
-              setState(() {
-                _eventTime = TimeOfDay(
-                  hour: int.parse(parts[0]),
-                  minute: int.parse(parts[1]),
-                );
-              });
-            }
-          }
-          if (project.recurrenceEndTime != null && _eventEndTime == null) {
-            final parts = project.recurrenceEndTime!.split(':');
-            if (parts.length >= 2) {
-              setState(() {
-                _eventEndTime = TimeOfDay(
-                  hour: int.parse(parts[0]),
-                  minute: int.parse(parts[1]),
-                );
-              });
-            }
-          }
-        }
-      },
+      items: projects
+          .map(
+            (p) => DropdownMenuItem(
+              value: p.id,
+              child: Text(p.name),
+            ),
+          )
+          .toList(),
+      onChanged: (value) => setState(() => _selectedProjectId = value),
+      validator: (v) =>
+          v == null || v.isEmpty ? 'Please select a project' : null,
     );
   }
 
@@ -448,116 +305,76 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     );
   }
 
-  IconData _statusIcon(EventStatus status) {
-    switch (status) {
-      case EventStatus.upcoming:
-        return Icons.schedule;
-      case EventStatus.completed:
-        return Icons.check_circle_outline;
-      case EventStatus.cancelled:
-        return Icons.cancel_outlined;
-    }
-  }
-
   Future<void> _pickEventDate() async {
     final picked = await showDatePicker(
       context: context,
       initialDate: _eventDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
+      firstDate: DateTime(2015),
+      lastDate: DateTime(2035),
     );
     if (picked != null) {
       setState(() => _eventDate = picked);
     }
   }
 
-  Future<void> _pickEventTime({required bool isStart}) async {
-    final initial = isStart
-        ? (_eventTime ?? const TimeOfDay(hour: 9, minute: 0))
-        : (_eventEndTime ?? _eventTime ?? const TimeOfDay(hour: 17, minute: 0));
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initial,
-    );
-    if (picked != null) {
-      setState(() {
-        if (isStart) {
-          _eventTime = picked;
-        } else {
-          _eventEndTime = picked;
-        }
-      });
-    }
-  }
-
-  Future<void> _saveEvent(Event? existing) async {
+  Future<void> _save(Event? existing) async {
     if (!_formKey.currentState!.validate()) return;
+    if (_selectedProjectId == null || _selectedProjectId!.isEmpty) {
+      setState(() => _saveError = 'Please select a project');
+      return;
+    }
 
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _saveError = null;
+    });
 
     try {
       final service = ref.read(eventServiceProvider);
-
-      final timeStr = _eventTime != null
-          ? '${_eventTime!.hour.toString().padLeft(2, '0')}:${_eventTime!.minute.toString().padLeft(2, '0')}:00'
-          : null;
-      final endTimeStr = _eventEndTime != null
-          ? '${_eventEndTime!.hour.toString().padLeft(2, '0')}:${_eventEndTime!.minute.toString().padLeft(2, '0')}:00'
-          : null;
-
       final now = DateTime.now();
+      final count =
+          int.tryParse(_beneficiaryCountController.text.trim()) ?? 0;
+
       final event = Event(
         id: existing?.id ?? '',
         projectId: _selectedProjectId!,
-        title: _titleController.text.trim().isEmpty
-            ? null
-            : _titleController.text.trim(),
         eventDate: _eventDate,
-        eventTime: timeStr,
-        eventEndTime: endTimeStr,
         location: _locationController.text.trim().isEmpty
             ? null
             : _locationController.text.trim(),
-        beneficiaryCount: _beneficiaryCountController.text.trim().isNotEmpty
-            ? int.tryParse(_beneficiaryCountController.text.trim()) ?? 0
-            : 0,
-        beneficiaryDetails:
-            _beneficiaryDetailsController.text.trim().isEmpty
-                ? null
-                : _beneficiaryDetailsController.text.trim(),
+        beneficiaryCount: count,
         notes: _notesController.text.trim().isEmpty
             ? null
             : _notesController.text.trim(),
-        status: _status,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       );
 
-      if (widget.isEditing) {
-        await service.updateEvent(event);
-      } else {
-        await service.createEvent(event);
-      }
+      final saved = widget.isEditing
+          ? await service.updateEvent(event)
+          : await service.createEvent(event);
 
       ref.invalidate(eventListProvider);
-      ref.invalidate(eventDetailProvider);
       ref.invalidate(upcomingEventsProvider);
-      ref.invalidate(projectEventsProvider);
+      ref.invalidate(projectEventsProvider(saved.projectId));
+      ref.invalidate(eventDetailProvider(saved.id));
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content:
-                Text(widget.isEditing ? 'Event updated' : 'Event created'),
+            content: Text(
+              widget.isEditing ? 'Event updated' : 'Event created',
+            ),
           ),
         );
         context.pop();
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isSaving = false);
-        ErrorUtils.showErrorSnackBar(context, e);
+        setState(() => _saveError = ErrorUtils.friendlyMessage(e));
       }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 }

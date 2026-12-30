@@ -1,25 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/theme.dart';
 import '../../models/event.dart';
 import '../../models/event_volunteer.dart';
 import '../../models/donation.dart';
+import '../../models/donor.dart';
 import '../../models/enums.dart';
 import '../../services/event_service.dart';
+import '../../services/project_service.dart';
 import '../../services/auth_service.dart';
-import '../../services/member_service.dart';
 import '../../services/donor_service.dart';
-import '../../models/member.dart';
-import '../../models/donor.dart';
 import '../../utils/error_utils.dart';
+import '../../widgets/volunteer_picker.dart';
 
-/// Full event detail screen — shows event info, volunteers, donations,
-/// expenses, and photo gallery link.
+/// Full event detail screen (PRD v2.0 F03):
+/// - Viewers see only project name, event date, location, beneficiary count, and photos/videos link.
+/// - Admin sees volunteers & hours, donations (with inline donor create/link), expenses,
+///   admin-only Google Sheet links (`event_sheet`), and internal notes.
 class EventDetailScreen extends ConsumerWidget {
   final String eventId;
 
@@ -54,19 +56,30 @@ class EventDetailScreen extends ConsumerWidget {
       error: (e, _) => Scaffold(
         appBar: AppBar(),
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, size: 48, color: AppTheme.errorColor),
-              const SizedBox(height: 16),
-              Text(ErrorUtils.friendlyMessage(e), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () => ref.invalidate(eventDetailProvider),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 48,
+                  color: AppTheme.errorColor,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  ErrorUtils.friendlyMessage(e),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () => ref.invalidate(eventDetailProvider(eventId)),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -89,25 +102,34 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
 
   @override
   Widget build(BuildContext context) {
-    final volunteersAsync = ref.watch(eventVolunteersProvider(widget.event.id));
+    final volunteersAsync = widget.isAdmin
+        ? ref.watch(eventVolunteersProvider(widget.event.id))
+        : const AsyncData(<EventVolunteer>[]);
     final donationsAsync = widget.isAdmin
         ? ref.watch(eventDonationsProvider(widget.event.id))
         : const AsyncData(<Donation>[]);
     final expensesAsync = widget.isAdmin
         ? ref.watch(eventExpensesProvider(widget.event.id))
         : const AsyncData(<EventExpense>[]);
+    final sheetsAsync = widget.isAdmin
+        ? ref.watch(eventSheetsProvider(widget.event.id))
+        : const AsyncData(<EventSheet>[]);
 
     return Scaffold(
       body: CustomScrollView(
         slivers: [
           // ─── App Bar ──────────────────────────────────────────
           SliverAppBar(
-            expandedHeight: 180,
+            expandedHeight: 170,
             pinned: true,
             flexibleSpace: FlexibleSpaceBar(
               title: Text(
-                widget.event.displayTitle,
-                style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+                widget.event.projectName ?? widget.event.displayTitle,
+                style: GoogleFonts.inter(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -119,25 +141,30 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
                       Icon(
-                        _statusIcon(widget.event.effectiveStatus),
-                        size: 40,
+                        widget.event.isUpcoming
+                            ? Icons.schedule
+                            : Icons.check_circle_outline,
+                        size: 38,
                         color: Colors.white.withValues(alpha: 0.95),
                       ),
                       const SizedBox(height: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
-                          color: _statusColor(widget.event.effectiveStatus).withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusMedium),
                         ),
                         child: Text(
-                          widget.event.effectiveStatus.displayName,
+                          _dateFormat.format(widget.event.eventDate),
                           style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                             color: Colors.white,
                           ),
                         ),
@@ -149,15 +176,30 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
             ),
             actions: widget.isAdmin
                 ? [
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined),
+                      tooltip: 'Edit Event',
+                      onPressed: () =>
+                          context.push('/events/${widget.event.id}/edit'),
+                    ),
                     PopupMenuButton<String>(
                       icon: const Icon(Icons.more_vert),
-                      onSelected: (value) => _handleMenuAction(value),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit), title: Text('Edit Event'), dense: true)),
-                        if (widget.event.isUpcoming)
-                          const PopupMenuItem(value: 'complete', child: ListTile(leading: Icon(Icons.check_circle), title: Text('Mark Completed'), dense: true)),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete, color: AppTheme.errorColor), title: Text('Delete', style: TextStyle(color: AppTheme.errorColor)), dense: true)),
+                      onSelected: _handleMenuAction,
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(Icons.delete_outline,
+                                  color: AppTheme.errorColor, size: 20),
+                              SizedBox(width: 8),
+                              Text(
+                                'Delete Event',
+                                style: TextStyle(color: AppTheme.errorColor),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ]
@@ -171,74 +213,145 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Event Info Card
+                  // Event Summary Card (Permitted for both Admin and Viewer)
                   _buildInfoCard(context),
                   const SizedBox(height: 20),
 
-                  // Stats Row
-                  _buildStatsRow(context, volunteersAsync, donationsAsync, expensesAsync),
-                  const SizedBox(height: 24),
-
-                  // Photos button
+                  // Photos & Videos button (Permitted for both Admin and Viewer)
                   _buildSectionButton(
                     context,
                     icon: Icons.photo_library_outlined,
-                    label: 'View Photos',
+                    label: 'View Event Photos & Videos',
                     color: AppTheme.secondaryColor,
-                    onTap: () => context.push('/events/${widget.event.id}/photos'),
+                    onTap: () =>
+                        context.push('/events/${widget.event.id}/photos'),
                   ),
-                  const SizedBox(height: 24),
 
-                  // Volunteers Section
-                  _buildSectionHeader(context, 'Volunteers', Icons.people_outline),
-                  const SizedBox(height: 12),
-                  volunteersAsync.when(
-                    data: (volunteers) => _buildVolunteersList(context, volunteers),
-                    loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                    error: (e, _) => Text(ErrorUtils.friendlyMessage(e)),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Donations Section
+                  // Admin-only sections below
                   if (widget.isAdmin) ...[
-                    _buildSectionHeader(context, 'Donations', Icons.volunteer_activism_outlined),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 20),
+                    _buildAdminStatsRow(
+                      context,
+                      volunteersAsync,
+                      donationsAsync,
+                      expensesAsync,
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Donor Spreadsheet Links (F03 admin-only)
+                    _buildSectionHeader(
+                      context,
+                      'Donor Spreadsheet Links',
+                      Icons.table_chart_outlined,
+                      trailing: TextButton.icon(
+                        onPressed: _showAddSheetDialog,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add Link'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    sheetsAsync.when(
+                      data: (sheets) => _buildSheetsList(context, sheets),
+                      loading: () => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      error: (e, _) => Text(ErrorUtils.friendlyMessage(e)),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Volunteers Section
+                    _buildSectionHeader(
+                      context,
+                      'Volunteers & Hours',
+                      Icons.people_outline,
+                      trailing: TextButton.icon(
+                        onPressed: () => _showAddVolunteerSheet(
+                          volunteersAsync.value ?? [],
+                        ),
+                        icon: const Icon(Icons.person_add_alt_1, size: 18),
+                        label: const Text('Add'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    volunteersAsync.when(
+                      data: (volunteers) =>
+                          _buildVolunteersList(context, volunteers),
+                      loading: () => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      error: (e, _) => Text(ErrorUtils.friendlyMessage(e)),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Donations Section
+                    _buildSectionHeader(
+                      context,
+                      'Donations',
+                      Icons.volunteer_activism_outlined,
+                      trailing: TextButton.icon(
+                        onPressed: _showLogDonationSheet,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Log'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     donationsAsync.when(
-                      data: (donations) => _buildDonationsList(context, donations),
-                      loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                      data: (donations) =>
+                          _buildDonationsList(context, donations),
+                      loading: () => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
                       error: (e, _) => Text(ErrorUtils.friendlyMessage(e)),
                     ),
                     const SizedBox(height: 24),
 
                     // Expenses Section
-                    _buildSectionHeader(context, 'Expenses', Icons.receipt_long_outlined),
-                    const SizedBox(height: 12),
+                    _buildSectionHeader(
+                      context,
+                      'Expenses',
+                      Icons.receipt_long_outlined,
+                      trailing: TextButton.icon(
+                        onPressed: _showAddExpenseDialog,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     expensesAsync.when(
-                      data: (expenses) => _buildExpensesList(context, expenses),
-                      loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                      data: (expenses) =>
+                          _buildExpensesList(context, expenses),
+                      loading: () => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
                       error: (e, _) => Text(ErrorUtils.friendlyMessage(e)),
                     ),
                     const SizedBox(height: 24),
-                  ],
 
-                  // Notes
-                  if (widget.event.notes != null && widget.event.notes!.isNotEmpty) ...[
-                    _buildSectionHeader(context, 'Notes', Icons.notes_outlined),
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: AppTheme.adaptiveCardDecoration(
+                    // Internal Notes
+                    if (widget.event.notes != null &&
+                        widget.event.notes!.isNotEmpty) ...[
+                      _buildSectionHeader(
                         context,
-                        radius: AppTheme.radiusMedium,
+                        'Internal Notes',
+                        Icons.notes_outlined,
                       ),
-                      child: Text(
-                        widget.event.notes!,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              height: 1.5,
-                            ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: AppTheme.adaptiveCardDecoration(
+                          context,
+                          radius: AppTheme.radiusMedium,
+                        ),
+                        child: Text(
+                          widget.event.notes!,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(height: 1.5),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
 
                   const SizedBox(height: 80),
@@ -251,13 +364,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
     );
   }
 
-  // ─── Info Card ────────────────────────────────────────────────
-
   Widget _buildInfoCard(BuildContext context) {
-    final timeDisplay = widget.event.formattedTimeRange.isNotEmpty
-        ? widget.event.formattedTimeRange
-        : widget.event.eventTime;
-
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: AppTheme.adaptiveCardDecoration(
@@ -266,130 +373,138 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
       ),
       child: Column(
         children: [
-          _infoRow(context, Icons.calendar_today_outlined, 'Date', _dateFormat.format(widget.event.eventDate)),
-          if (timeDisplay != null && timeDisplay.isNotEmpty) ...[
-            Divider(height: 20, color: AppTheme.dynamicBorder(context)),
-            _infoRow(context, Icons.access_time_outlined, 'Time', timeDisplay),
-          ],
-          if (widget.event.location != null) ...[
-            Divider(height: 20, color: AppTheme.dynamicBorder(context)),
-            _infoRow(context, Icons.location_on_outlined, 'Location', widget.event.location!),
-          ],
-          if (widget.event.projectName != null) ...[
-            Divider(height: 20, color: AppTheme.dynamicBorder(context)),
-            _infoRow(context, Icons.folder_outlined, 'Project', widget.event.projectName!),
-          ],
-          Divider(height: 20, color: AppTheme.dynamicBorder(context)),
-          _infoRow(context, Icons.group_outlined, 'Beneficiaries', '${widget.event.beneficiaryCount}'),
-          if (widget.event.beneficiaryDetails != null && widget.event.beneficiaryDetails!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(left: 36),
-              child: Text(
-                widget.event.beneficiaryDetails!,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+          if (widget.event.projectName != null)
+            _infoRow(
+              Icons.folder_outlined,
+              'Project',
+              widget.event.projectName!,
             ),
-          ],
+          _infoRow(
+            Icons.calendar_today_outlined,
+            'Date',
+            _dateFormat.format(widget.event.eventDate),
+          ),
+          if (widget.event.location != null &&
+              widget.event.location!.isNotEmpty)
+            _infoRow(
+              Icons.location_on_outlined,
+              'Location',
+              widget.event.location!,
+            ),
+          _infoRow(
+            Icons.groups_outlined,
+            'Beneficiaries Served',
+            '${widget.event.beneficiaryCount}',
+          ),
         ],
       ),
     );
   }
 
-  Widget _infoRow(BuildContext context, IconData icon, String label, String value) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: primary),
-        const SizedBox(width: 12),
-        SizedBox(
-          width: 90,
-          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-        ),
-        Expanded(
-          child: Text(value, style: Theme.of(context).textTheme.titleSmall),
-        ),
-      ],
+  Widget _infoRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: AppTheme.dynamicPrimary(context)),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const Spacer(),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  // ─── Stats Row ────────────────────────────────────────────────
-
-  Widget _buildStatsRow(
+  Widget _buildAdminStatsRow(
     BuildContext context,
     AsyncValue<List<EventVolunteer>> volunteersAsync,
     AsyncValue<List<Donation>> donationsAsync,
     AsyncValue<List<EventExpense>> expensesAsync,
   ) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final volunteers = volunteersAsync.value ?? [];
+    final totalHours = volunteers.fold<double>(0, (sum, v) => sum + v.hours);
+    final totalDonations = (donationsAsync.value ?? [])
+        .where((d) => d.donationType == DonationType.cash && d.amount != null)
+        .fold<double>(0, (sum, d) => sum + d.amount!);
+    final totalExpenses = (expensesAsync.value ?? [])
+        .fold<double>(0, (sum, e) => sum + e.amount);
+
     return Row(
       children: [
-        _statChip(
-          context,
-          Icons.people,
-          volunteersAsync.value?.length.toString() ?? '—',
-          'Volunteers',
-          primary,
-        ),
-        if (widget.isAdmin) ...[
-          const SizedBox(width: 10),
-          _statChip(
+        Expanded(
+          child: _statTile(
             context,
-            Icons.volunteer_activism,
-            donationsAsync.value?.length.toString() ?? '—',
-            'Donations',
-            AppTheme.secondaryColor,
+            'Volunteers',
+            '${volunteers.length} (${totalHours.toStringAsFixed(totalHours == totalHours.roundToDouble() ? 0 : 1)}h)',
+            AppTheme.infoAccent,
           ),
-          const SizedBox(width: 10),
-          _statChip(
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _statTile(
             context,
-            Icons.receipt_long,
-            expensesAsync.value?.length.toString() ?? '—',
+            'Donations',
+            '₹${totalDonations.toStringAsFixed(0)}',
+            AppTheme.successColor,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _statTile(
+            context,
             'Expenses',
-            AppTheme.secondaryColor,
+            '₹${totalExpenses.toStringAsFixed(0)}',
+            AppTheme.warningColor,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _statTile(
+    BuildContext context,
+    String label,
+    String value,
+    Color color,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: AppTheme.adaptiveCardDecoration(
+        context,
+        radius: AppTheme.radiusMedium,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: GoogleFonts.inter(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
-      ],
-    );
-  }
-
-  Widget _statChip(BuildContext context, IconData icon, String count, String label, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-          border: Border.all(color: color.withValues(alpha: 0.2)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 22, color: color),
-            const SizedBox(height: 6),
-            Text(count, style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: color)),
-            const SizedBox(height: 2),
-            Text(label, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
       ),
-    );
-  }
-
-  // ─── Section Helpers ──────────────────────────────────────────
-
-  Widget _buildSectionHeader(BuildContext context, String title, IconData icon) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: primary),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-        ),
-      ],
     );
   }
 
@@ -400,673 +515,755 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: color.withValues(alpha: 0.1),
-      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Icon(icon, color: color, size: 24),
-              const SizedBox(width: 12),
-              Text(label, style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
-              const Spacer(),
-              Icon(Icons.arrow_forward_ios, size: 16, color: color),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ─── Volunteers List ──────────────────────────────────────────
-
-  Widget _buildVolunteersList(BuildContext context, List<EventVolunteer> volunteers) {
-    return Column(
-      children: [
-        if (volunteers.isEmpty)
-          _emptyCard(context, 'No volunteers assigned yet'),
-        ...volunteers.map((v) => _volunteerTile(context, v)),
-        if (widget.isAdmin) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _showAddMemberVolunteerDialog(),
-                  icon: const Icon(Icons.person_add, size: 18),
-                  label: const Text('Add Member'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _showAddAdHocVolunteerDialog(),
-                  icon: const Icon(Icons.person_add_alt, size: 18),
-                  label: const Text('Add Name'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _volunteerTile(BuildContext context, EventVolunteer v) {
-    final primary = Theme.of(context).colorScheme.primary;
-
-    final tile = Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: AppTheme.adaptiveCardDecoration(
-        context,
-        radius: AppTheme.radiusSmall,
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 16,
-            backgroundColor: (v.isAdHoc ? AppTheme.dynamicTextHint(context) : primary).withValues(alpha: 0.12),
-            child: Icon(
-              v.isAdHoc ? Icons.person_outline : Icons.person,
-              size: 16,
-              color: v.isAdHoc ? AppTheme.dynamicTextHint(context) : primary,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              v.displayName,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-          ),
-          if (v.isAdHoc)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppTheme.dynamicBorder(context),
-                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-              ),
-              child: Text(
-                'Ad-hoc',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          if (widget.isAdmin) ...[
-            const SizedBox(width: 8),
-            InkWell(
-              onTap: () => _removeVolunteer(v),
-              child: Icon(Icons.close, size: 16, color: AppTheme.dynamicTextHint(context)),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    if (!widget.isAdmin) return tile;
-
-    return Dismissible(
-      key: ValueKey('volunteer-${v.memberId ?? v.volunteerName}'),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) {
-        HapticFeedback.mediumImpact();
-        _removeVolunteer(v);
-      },
-      background: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.errorColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-        ),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      child: tile,
-    );
-  }
-
-  // ─── Donations List ───────────────────────────────────────────
-
-  Widget _buildDonationsList(BuildContext context, List<Donation> donations) {
-    final totalCash = donations
-        .where((d) => d.donationType == DonationType.cash && d.amount != null)
-        .fold<double>(0, (sum, d) => sum + d.amount!);
-
-    return Column(
-      children: [
-        if (totalCash > 0)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: AppTheme.successColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.currency_rupee, size: 18, color: AppTheme.successColor),
-                const SizedBox(width: 6),
-                Text(
-                  'Total: ₹${totalCash.toStringAsFixed(0)}',
-                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.successColor),
-                ),
-              ],
-            ),
-          ),
-        if (donations.isEmpty)
-          _emptyCard(context, 'No donations logged'),
-        ...donations.map((d) => _donationTile(context, d)),
-        if (widget.isAdmin) ...[
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _showLogDonationDialog(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Log Donation'),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _donationTile(BuildContext context, Donation d) {
-    final tile = Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: AppTheme.adaptiveCardDecoration(
-        context,
-        radius: AppTheme.radiusSmall,
-      ),
-      child: Row(
-        children: [
-          Icon(_donationTypeIcon(d.donationType), size: 18, color: AppTheme.secondaryColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  d.donorName ?? 'Unknown Donor',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                Text(d.displayValue, style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppTheme.secondaryColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-            ),
-            child: Text(d.donationType.displayName, style: GoogleFonts.inter(fontSize: 11, color: AppTheme.secondaryColor, fontWeight: FontWeight.w600)),
-          ),
-          if (widget.isAdmin) ...[
-            const SizedBox(width: 8),
-            InkWell(
-              onTap: () => _deleteDonation(d),
-              child: Icon(Icons.close, size: 16, color: AppTheme.dynamicTextHint(context)),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    if (!widget.isAdmin) return tile;
-
-    return Dismissible(
-      key: ValueKey('donation-${d.id}'),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) {
-        HapticFeedback.mediumImpact();
-        _deleteDonation(d);
-      },
-      background: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.errorColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-        ),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      child: tile,
-    );
-  }
-
-  // ─── Expenses List ────────────────────────────────────────────
-
-  Widget _buildExpensesList(BuildContext context, List<EventExpense> expenses) {
-    final total = expenses.fold<double>(0, (sum, e) => sum + e.amount);
-
-    return Column(
-      children: [
-        if (total > 0)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: AppTheme.secondaryColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.currency_rupee, size: 18, color: AppTheme.secondaryDark),
-                const SizedBox(width: 6),
-                Text(
-                  'Total: ₹${total.toStringAsFixed(0)}',
-                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.secondaryDark),
-                ),
-              ],
-            ),
-          ),
-        if (expenses.isEmpty)
-          _emptyCard(context, 'No expenses recorded'),
-        ...expenses.map((e) => _expenseTile(context, e)),
-        if (widget.isAdmin) ...[
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _showAddExpenseDialog(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Expense'),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _expenseTile(BuildContext context, EventExpense e) {
-    final tile = Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: AppTheme.adaptiveCardDecoration(
-        context,
-        radius: AppTheme.radiusSmall,
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.receipt_outlined, size: 18, color: AppTheme.secondaryColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              e.description,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-          ),
-          Text(e.displayAmount, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.secondaryDark)),
-          if (widget.isAdmin) ...[
-            const SizedBox(width: 8),
-            InkWell(
-              onTap: () => _deleteExpense(e),
-              child: Icon(Icons.close, size: 16, color: AppTheme.dynamicTextHint(context)),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    if (!widget.isAdmin) return tile;
-
-    return Dismissible(
-      key: ValueKey('expense-${e.id}'),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) {
-        HapticFeedback.mediumImpact();
-        _deleteExpense(e);
-      },
-      background: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.errorColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-        ),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      child: tile,
-    );
-  }
-
-  Widget _emptyCard(BuildContext context, String text) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: AppTheme.adaptiveCardDecoration(
-        context,
-        radius: AppTheme.radiusSmall,
+      height: 50,
+      child: ElevatedButton.icon(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          ),
+        ),
+        icon: Icon(icon),
+        label: Text(label),
       ),
-      child: Text(text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
     );
   }
 
-  // ─── Action Handlers ──────────────────────────────────────────
-
-  void _handleMenuAction(String action) async {
-    switch (action) {
-      case 'edit':
-        context.push('/events/${widget.event.id}/edit');
-        break;
-      case 'complete':
-        await ref.read(eventServiceProvider).completeEvent(widget.event.id);
-        ref.invalidate(eventDetailProvider);
-        ref.invalidate(upcomingEventsProvider);
-        break;
-      case 'delete':
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
-            title: const Text('Delete Event?'),
-            content: const Text('This will permanently delete this event and all associated data.'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
-                child: const Text('Delete'),
-              ),
-            ],
-          ),
-        );
-        if (confirmed == true && mounted) {
-          await ref.read(eventServiceProvider).deleteEvent(widget.event.id);
-          if (mounted) context.pop();
-        }
-        break;
-    }
-  }
-
-  void _removeVolunteer(EventVolunteer v) async {
-    await ref.read(eventServiceProvider).removeVolunteer(v.id);
-    ref.invalidate(eventVolunteersProvider);
-  }
-
-  void _deleteDonation(Donation d) async {
-    await ref.read(eventServiceProvider).deleteDonation(d.id);
-    ref.invalidate(eventDonationsProvider);
-  }
-
-  void _deleteExpense(EventExpense e) async {
-    await ref.read(eventServiceProvider).deleteExpense(e.id);
-    ref.invalidate(eventExpensesProvider);
-  }
-
-  // ─── Dialogs ──────────────────────────────────────────────────
-
-  void _showAddMemberVolunteerDialog() async {
-    final membersAsync = await ref.read(memberServiceProvider).getMembers(isActive: true);
-    if (!mounted) return;
-
-    final selected = await showDialog<Member>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
-        title: const Text('Select Member'),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 400,
-          child: ListView.builder(
-            itemCount: membersAsync.length,
-            itemBuilder: (_, i) {
-              final m = membersAsync[i];
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                  child: Text(m.initials, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13, fontWeight: FontWeight.w700)),
+  Widget _buildSectionHeader(
+    BuildContext context,
+    String title,
+    IconData icon, {
+    Widget? trailing,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: AppTheme.dynamicPrimary(context)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
-                title: Text(m.name, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                subtitle: Text(m.mobile, style: Theme.of(context).textTheme.bodySmall),
-                onTap: () => Navigator.pop(ctx, m),
-              );
-            },
           ),
         ),
-      ),
+        if (trailing != null) trailing,
+      ],
     );
-
-    if (selected != null) {
-      await ref.read(eventServiceProvider).addMemberVolunteer(widget.event.id, selected.id);
-      ref.invalidate(eventVolunteersProvider);
-    }
   }
 
-  void _showAddAdHocVolunteerDialog() async {
-    final nameController = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
-        title: const Text('Add Volunteer'),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Volunteer Name', prefixIcon: Icon(Icons.person_outline)),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, nameController.text.trim()),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-
-    if (name != null && name.isNotEmpty) {
-      await ref.read(eventServiceProvider).addAdHocVolunteer(widget.event.id, name);
-      ref.invalidate(eventVolunteersProvider);
+  Widget _buildSheetsList(BuildContext context, List<EventSheet> sheets) {
+    if (sheets.isEmpty) {
+      return _emptyCard(context, 'No donor spreadsheet links saved');
     }
-  }
-
-  void _showLogDonationDialog() async {
-    final nameCtrl = TextEditingController();
-    final mobileCtrl = TextEditingController();
-    final amountCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    DonationType donationType = DonationType.cash;
-
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
-          title: const Text('Log Donation'),
-          content: SingleChildScrollView(
-            child: Column(
+    return Column(
+      children: sheets.map((sheet) {
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(Icons.table_chart, color: AppTheme.successColor),
+            title: Text(sheet.displayTitle),
+            subtitle: Text(
+              sheet.sheetUrl,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: nameCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Donor Name', prefixIcon: Icon(Icons.person_outline)),
+                IconButton(
+                  icon: const Icon(Icons.open_in_new),
+                  tooltip: 'Open Sheet',
+                  onPressed: () => _openUrl(sheet.sheetUrl),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: mobileCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Mobile Number', prefixIcon: Icon(Icons.phone_outlined)),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, color: AppTheme.errorColor),
+                  tooltip: 'Remove',
+                  onPressed: () async {
+                    await ref
+                        .read(eventServiceProvider)
+                        .deleteEventSheet(sheet.id);
+                    ref.invalidate(eventSheetsProvider(widget.event.id));
+                  },
                 ),
-                const SizedBox(height: 16),
-                SegmentedButton<DonationType>(
-                  segments: DonationType.values.map((t) => ButtonSegment(value: t, label: Text(t.displayName))).toList(),
-                  selected: {donationType},
-                  onSelectionChanged: (s) => setDialogState(() => donationType = s.first),
-                ),
-                const SizedBox(height: 12),
-                if (donationType == DonationType.cash)
-                  TextField(
-                    controller: amountCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Amount (₹)', prefixIcon: Icon(Icons.currency_rupee)),
-                  )
-                else
-                  TextField(
-                    controller: descCtrl,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(labelText: 'Description', prefixIcon: Icon(Icons.description_outlined)),
-                  ),
               ],
             ),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            TextButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty || mobileCtrl.text.trim().isEmpty) return;
-                Navigator.pop(ctx, {
-                  'name': nameCtrl.text.trim(),
-                  'mobile': mobileCtrl.text.trim(),
-                  'type': donationType,
-                  'amount': double.tryParse(amountCtrl.text.trim()),
-                  'description': descCtrl.text.trim(),
-                });
-              },
-              child: const Text('Save'),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildVolunteersList(
+    BuildContext context,
+    List<EventVolunteer> volunteers,
+  ) {
+    if (volunteers.isEmpty) {
+      return _emptyCard(context, 'No volunteers recorded yet');
+    }
+    return Column(
+      children: volunteers.map((v) {
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: AppTheme.infoAccent.withValues(alpha: 0.15),
+              child: Text(
+                v.displayName.isNotEmpty
+                    ? v.displayName[0].toUpperCase()
+                    : '?',
+                style: const TextStyle(
+                  color: AppTheme.infoAccent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
-          ],
-        ),
+            title: Text(v.displayName),
+            subtitle: Text(
+              [
+                v.displayHours,
+                if (v.role != null && v.role!.isNotEmpty) v.role!,
+              ].join(' · '),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  onPressed: () => _showEditVolunteerDialog(v),
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 20,
+                    color: AppTheme.errorColor,
+                  ),
+                  onPressed: () async {
+                    await ref
+                        .read(eventServiceProvider)
+                        .removeVolunteer(v.id);
+                    ref.invalidate(eventVolunteersProvider(widget.event.id));
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildDonationsList(BuildContext context, List<Donation> donations) {
+    if (donations.isEmpty) {
+      return _emptyCard(context, 'No donations logged for this event');
+    }
+    return Column(
+      children: donations.map((d) {
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(
+              Icons.volunteer_activism,
+              color: AppTheme.successColor,
+            ),
+            title: Text(d.donorName ?? 'Donor'),
+            subtitle: Text(
+              '${d.donationType.displayName} · ${d.displayValue}',
+            ),
+            trailing: IconButton(
+              icon: const Icon(
+                Icons.delete_outline,
+                color: AppTheme.errorColor,
+              ),
+              onPressed: () async {
+                await ref.read(eventServiceProvider).deleteDonation(d.id);
+                ref.invalidate(eventDonationsProvider(widget.event.id));
+              },
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildExpensesList(
+    BuildContext context,
+    List<EventExpense> expenses,
+  ) {
+    if (expenses.isEmpty) {
+      return _emptyCard(context, 'No expenses recorded yet');
+    }
+    return Column(
+      children: expenses.map((e) {
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(
+              Icons.receipt_long,
+              color: AppTheme.warningColor,
+            ),
+            title: Text(e.description),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  e.displayAmount,
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.warningColor,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: AppTheme.errorColor,
+                  ),
+                  onPressed: () async {
+                    await ref.read(eventServiceProvider).deleteExpense(e.id);
+                    ref.invalidate(eventExpensesProvider(widget.event.id));
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _emptyCard(BuildContext context, String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: AppTheme.adaptiveCardDecoration(
+        context,
+        radius: AppTheme.radiusMedium,
+      ),
+      child: Text(
+        message,
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
+  }
 
-    if (result != null) {
-      final donorService = ref.read(donorServiceProvider);
+  // ─── Actions & Dialogs ────────────────────────────────────────
 
-      // Auto-create donor if doesn't exist
-      var donor = await donorService.findByMobile(result['mobile'] as String);
-      donor ??= await donorService.createDonor(Donor(
-        id: '',
-        name: result['name'] as String,
-        mobile: result['mobile'] as String,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      ));
-
-      final donation = Donation(
-        id: '',
-        donorId: donor.id,
-        projectId: widget.event.projectId,
-        eventId: widget.event.id,
-        donationType: result['type'] as DonationType,
-        amount: result['amount'] as double?,
-        itemDescription: (result['description'] as String?)?.isEmpty == true ? null : result['description'] as String?,
-        donationDate: widget.event.eventDate,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
+  Future<void> _openUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invalid spreadsheet URL')),
+        );
+      }
+      return;
+    }
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+        mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open spreadsheet link')),
       );
-
-      await ref.read(eventServiceProvider).logEventDonation(donation);
-      ref.invalidate(eventDonationsProvider);
-      ref.invalidate(donorListProvider);
     }
   }
 
-  void _showAddExpenseDialog() async {
-    final descCtrl = TextEditingController();
-    final amountCtrl = TextEditingController();
-
-    final result = await showDialog<Map<String, dynamic>>(
+  Future<void> _handleMenuAction(String value) async {
+    if (value != 'delete') return;
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
-        title: const Text('Add Expense'),
+        title: const Text('Delete Event?'),
+        content: const Text(
+          'Are you sure you want to delete this event?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      try {
+        await ref.read(eventServiceProvider).deleteEvent(widget.event.id);
+        ref.invalidate(projectEventsProvider(widget.event.projectId));
+        ref.invalidate(upcomingEventsProvider);
+        if (mounted) context.pop();
+      } catch (e) {
+        if (mounted) ErrorUtils.showErrorSnackBar(context, e);
+      }
+    }
+  }
+
+  Future<void> _showAddSheetDialog() async {
+    final urlController = TextEditingController();
+    final titleController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Donor Spreadsheet Link'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Title (optional)',
+                  hintText: 'e.g., Wednesday Drive Donor Sheet',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: urlController,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Google Sheet URL *',
+                  hintText: 'https://docs.google.com/spreadsheets/...',
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) {
+                    return 'URL is required';
+                  }
+                  final uri = Uri.tryParse(v.trim());
+                  if (uri == null ||
+                      !(uri.isScheme('http') || uri.isScheme('https'))) {
+                    return 'Enter a valid http/https URL';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
+              try {
+                final now = DateTime.now();
+                await ref.read(eventServiceProvider).addEventSheet(
+                      EventSheet(
+                        id: '',
+                        eventId: widget.event.id,
+                        sheetUrl: urlController.text.trim(),
+                        title: titleController.text.trim().isEmpty
+                            ? null
+                            : titleController.text.trim(),
+                        createdAt: now,
+                        updatedAt: now,
+                      ),
+                    );
+                ref.invalidate(eventSheetsProvider(widget.event.id));
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (mounted) ErrorUtils.showErrorSnackBar(context, e);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAddVolunteerSheet(List<EventVolunteer> existing) async {
+    final excludeIds = existing.map((v) => v.memberId).toSet();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: VolunteerPicker(
+          excludeMemberIds: excludeIds,
+          onMemberSelected: (memberId, memberName, hours, role) async {
+            try {
+              await ref.read(eventServiceProvider).addMemberVolunteer(
+                    widget.event.id,
+                    memberId,
+                    hours: hours,
+                    role: role,
+                  );
+              ref.invalidate(eventVolunteersProvider(widget.event.id));
+              if (ctx.mounted) Navigator.pop(ctx);
+            } catch (e) {
+              if (mounted) ErrorUtils.showErrorSnackBar(context, e);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEditVolunteerDialog(EventVolunteer volunteer) async {
+    final hoursController =
+        TextEditingController(text: volunteer.hours.toString());
+    final roleController = TextEditingController(text: volunteer.role ?? '');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Edit ${volunteer.displayName}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: descCtrl,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Description', hintText: 'e.g., Rice - 50kg'),
+            TextFormField(
+              controller: hoursController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Hours'),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: amountCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Amount (₹)', prefixIcon: Icon(Icons.currency_rupee)),
+            TextFormField(
+              controller: roleController,
+              decoration: const InputDecoration(labelText: 'Role (optional)'),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
-            onPressed: () {
-              final amount = double.tryParse(amountCtrl.text.trim());
-              if (descCtrl.text.trim().isEmpty || amount == null) return;
-              Navigator.pop(ctx, {'description': descCtrl.text.trim(), 'amount': amount});
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final hours =
+                  double.tryParse(hoursController.text.trim()) ?? 0;
+              try {
+                await ref.read(eventServiceProvider).updateVolunteer(
+                      volunteer.id,
+                      hours: hours < 0 ? 0 : hours,
+                      role: roleController.text.trim().isEmpty
+                          ? null
+                          : roleController.text.trim(),
+                    );
+                ref.invalidate(eventVolunteersProvider(widget.event.id));
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (mounted) ErrorUtils.showErrorSnackBar(context, e);
+              }
             },
-            child: const Text('Add'),
+            child: const Text('Save'),
           ),
         ],
       ),
     );
-
-    if (result != null) {
-      final expense = EventExpense(
-        id: '',
-        eventId: widget.event.id,
-        description: result['description'] as String,
-        amount: result['amount'] as double,
-        createdAt: DateTime.now(),
-      );
-      await ref.read(eventServiceProvider).addExpense(expense);
-      ref.invalidate(eventExpensesProvider);
-    }
   }
 
-  // ─── Helpers ──────────────────────────────────────────────────
+  Future<void> _showAddExpenseDialog() async {
+    final descController = TextEditingController();
+    final amountController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
 
-  IconData _statusIcon(EventStatus status) {
-    switch (status) {
-      case EventStatus.upcoming:
-        return Icons.schedule;
-      case EventStatus.completed:
-        return Icons.check_circle_outline;
-      case EventStatus.cancelled:
-        return Icons.cancel_outlined;
-    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Expense'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: descController,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Description *'),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Description is required'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: amountController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Amount (₹) *',
+                ),
+                validator: (v) {
+                  final amt = double.tryParse(v?.trim() ?? '');
+                  if (amt == null || amt < 0) return 'Enter valid amount';
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
+              try {
+                final now = DateTime.now();
+                await ref.read(eventServiceProvider).addExpense(
+                      EventExpense(
+                        id: '',
+                        eventId: widget.event.id,
+                        description: descController.text.trim(),
+                        amount: double.parse(amountController.text.trim()),
+                        createdAt: now,
+                        updatedAt: now,
+                      ),
+                    );
+                ref.invalidate(eventExpensesProvider(widget.event.id));
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (mounted) ErrorUtils.showErrorSnackBar(context, e);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
   }
 
-  Color _statusColor(EventStatus status) {
-    switch (status) {
-      case EventStatus.upcoming:
-        return AppTheme.primaryColor;
-      case EventStatus.completed:
-        return AppTheme.successColor;
-      case EventStatus.cancelled:
-        return AppTheme.errorColor;
-    }
-  }
+  Future<void> _showLogDonationSheet() async {
+    final donors = await ref
+        .read(donorServiceProvider)
+        .getDonors();
+    if (!mounted) return;
 
-  IconData _donationTypeIcon(DonationType type) {
-    switch (type) {
-      case DonationType.cash:
-        return Icons.currency_rupee;
-      case DonationType.kind:
-        return Icons.inventory_2_outlined;
-      case DonationType.service:
-        return Icons.handshake_outlined;
-    }
+    String? selectedDonorId = donors.isNotEmpty ? donors.first.id : null;
+    bool createNewDonor = donors.isEmpty;
+    final newDonorNameController = TextEditingController();
+    final newDonorMobileController = TextEditingController();
+    final amountController = TextEditingController();
+    final descController = TextEditingController();
+    DonationType type = DonationType.cash;
+    final formKey = GlobalKey<FormState>();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Log Event Donation',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setSheetState(
+                          () => createNewDonor = !createNewDonor,
+                        ),
+                        child: Text(
+                          createNewDonor ? 'Select Existing' : '+ New Donor',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (createNewDonor) ...[
+                    TextFormField(
+                      controller: newDonorNameController,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Donor Name *',
+                      ),
+                      validator: (v) => createNewDonor &&
+                              (v == null || v.trim().isEmpty)
+                          ? 'Donor name is required'
+                          : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: newDonorMobileController,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Donor Mobile *',
+                      ),
+                      validator: (v) => createNewDonor &&
+                              (v == null || v.trim().isEmpty)
+                          ? 'Mobile is required'
+                          : null,
+                    ),
+                  ] else ...[
+                    DropdownButtonFormField<String>(
+                      value: selectedDonorId,
+                      decoration: const InputDecoration(labelText: 'Donor *'),
+                      items: donors
+                          .map(
+                            (d) => DropdownMenuItem(
+                              value: d.id,
+                              child: Text('${d.name} (${d.mobile})'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) =>
+                          setSheetState(() => selectedDonorId = v),
+                      validator: (v) =>
+                          !createNewDonor && (v == null || v.isEmpty)
+                              ? 'Select a donor'
+                              : null,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: DonationType.values.map((t) {
+                      return ChoiceChip(
+                        label: Text(t.displayName),
+                        selected: type == t,
+                        onSelected: (_) => setSheetState(() => type = t),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  if (type == DonationType.cash)
+                    TextFormField(
+                      controller: amountController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Amount (₹) *',
+                      ),
+                      validator: (v) {
+                        if (type != DonationType.cash) return null;
+                        final amt = double.tryParse(v?.trim() ?? '');
+                        if (amt == null || amt <= 0) {
+                          return 'Enter valid amount';
+                        }
+                        return null;
+                      },
+                    )
+                  else
+                    TextFormField(
+                      controller: descController,
+                      decoration: const InputDecoration(
+                        labelText: 'Description *',
+                      ),
+                      validator: (v) => type != DonationType.cash &&
+                              (v == null || v.trim().isEmpty)
+                          ? 'Description is required'
+                          : null,
+                    ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        if (!formKey.currentState!.validate()) return;
+                        try {
+                          String donorId = selectedDonorId ?? '';
+                          if (createNewDonor) {
+                            final mobile =
+                                newDonorMobileController.text.trim();
+                            final donorService =
+                                ref.read(donorServiceProvider);
+                            final existing =
+                                await donorService.findByMobile(mobile);
+                            if (existing != null) {
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'A donor with mobile $mobile already exists (${existing.name}). Linked to existing donor.',
+                                    ),
+                                  ),
+                                );
+                              }
+                              donorId = existing.id;
+                            } else {
+                              final now = DateTime.now();
+                              final created = await donorService.createDonor(
+                                Donor(
+                                  id: '',
+                                  name: newDonorNameController.text.trim(),
+                                  mobile: mobile,
+                                  createdAt: now,
+                                  updatedAt: now,
+                                ),
+                              );
+                              donorId = created.id;
+                              ref.invalidate(donorListProvider);
+                            }
+                          }
+
+                          final now = DateTime.now();
+                          await ref
+                              .read(eventServiceProvider)
+                              .logEventDonation(
+                                Donation(
+                                  id: '',
+                                  donorId: donorId,
+                                  donationDate: widget.event.eventDate,
+                                  donationType: type,
+                                  amount: type == DonationType.cash
+                                      ? double.parse(
+                                          amountController.text.trim(),
+                                        )
+                                      : null,
+                                  itemDescription: type != DonationType.cash
+                                      ? descController.text.trim()
+                                      : null,
+                                  projectId: widget.event.projectId,
+                                  eventId: widget.event.id,
+                                  createdAt: now,
+                                  updatedAt: now,
+                                ),
+                              );
+
+                          ref.invalidate(
+                            eventDonationsProvider(widget.event.id),
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        } catch (e) {
+                          if (mounted) ErrorUtils.showErrorSnackBar(context, e);
+                        }
+                      },
+                      child: const Text('Save Donation'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
-

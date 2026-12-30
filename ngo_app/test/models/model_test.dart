@@ -2,7 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ngo_app/models/donation.dart';
 import 'package:ngo_app/models/donor.dart';
 import 'package:ngo_app/models/enums.dart';
+import 'package:ngo_app/models/event.dart';
+import 'package:ngo_app/models/event_volunteer.dart';
 import 'package:ngo_app/models/member.dart';
+import 'package:ngo_app/models/project.dart';
 import 'package:ngo_app/utils/export_utils.dart';
 
 void main() {
@@ -220,6 +223,92 @@ void main() {
       final csv = ExportUtils.buildMembersCsv([member]);
       expect(csv, contains('ID,Name,Mobile,Email,Role,Active,Join Date,DOB,Anniversary,Notes'));
       expect(csv, contains('"Asha Devi"'));
+    });
+
+    test('Project maps PRD v2.0 columns and extracts recurrenceDayOfWeek', () {
+      final project = Project.fromJson({
+        'id': 'p1',
+        'name': 'Wednesday Food Drive',
+        'type': 'recurring',
+        'status': 'active',
+        'recurrence_rule': 'Every Wednesday at 11:00 AM',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+
+      expect(project.isRecurring, isTrue);
+      expect(project.recurrenceDayOfWeek, 3);
+      expect(project.recurrenceSummary, 'Every Wednesday at 11:00 AM');
+      final json = project.toJson();
+      expect(json['type'], 'recurring');
+      expect(json['recurrence_rule'], 'Every Wednesday at 11:00 AM');
+    });
+
+    test('Event parses admin JSON and get_viewer_events() projection', () {
+      final adminEvent = Event.fromJson({
+        'id': 'e1',
+        'project_id': 'p1',
+        'event_date': '2026-12-31',
+        'location': 'Main Chowk',
+        'beneficiary_count': 120,
+        'notes': 'Admin-only note',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+        'project': {'name': 'Wednesday Food Drive'},
+      });
+
+      expect(adminEvent.projectName, 'Wednesday Food Drive');
+      expect(adminEvent.location, 'Main Chowk');
+      expect(adminEvent.beneficiaryCount, 120);
+      expect(adminEvent.notes, 'Admin-only note');
+
+      final viewerEvent = Event.fromViewerJson({
+        'id': 'e1',
+        'project_id': 'p1',
+        'project_name': 'Wednesday Food Drive',
+        'event_date': '2026-12-31',
+        'location': 'Main Chowk',
+        'beneficiary_count': 120,
+      });
+
+      expect(viewerEvent.projectName, 'Wednesday Food Drive');
+      expect(viewerEvent.notes, isNull);
+      expect(viewerEvent.beneficiaryCount, 120);
+    });
+
+    test('EventVolunteer, EventExpense, and EventSheet map PRD v2.0 columns', () {
+      final volunteer = EventVolunteer.fromJson({
+        'id': 'v1',
+        'event_id': 'e1',
+        'member_id': 'm1',
+        'hours': 3.5,
+        'role': 'Coordinator',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+        'member': {'name': 'Asha Devi'},
+      });
+      expect(volunteer.displayName, 'Asha Devi');
+      expect(volunteer.displayHours, '3.5h');
+
+      final expense = EventExpense.fromJson({
+        'id': 'ex1',
+        'event_id': 'e1',
+        'description': 'Food packets',
+        'amount': 2500,
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+      expect(expense.displayAmount, '₹2500');
+
+      final sheet = EventSheet.fromJson({
+        'id': 's1',
+        'event_id': 'e1',
+        'sheet_url': 'https://docs.google.com/spreadsheets/d/abc',
+        'title': 'Dec 30 Donors',
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+      expect(sheet.displayTitle, 'Dec 30 Donors');
     });
   });
 }

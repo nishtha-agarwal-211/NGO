@@ -1,20 +1,16 @@
 import 'enums.dart';
 
-/// Event model — maps to the `events` table in Supabase.
+/// Event model — maps to `public.event` (admin) or `get_viewer_events()` (viewer) in Supabase (PRD v2.0).
 class Event {
   final String id;
   final String projectId;
-  final String? title;
   final DateTime eventDate;
-  final String? eventTime;
-  final String? eventEndTime;
   final String? location;
   final int beneficiaryCount;
-  final String? beneficiaryDetails;
   final String? notes;
-  final EventStatus status;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? deletedAt;
 
   // Joined fields
   final String? projectName;
@@ -25,71 +21,81 @@ class Event {
   const Event({
     required this.id,
     required this.projectId,
-    this.title,
     required this.eventDate,
-    this.eventTime,
-    this.eventEndTime,
     this.location,
     this.beneficiaryCount = 0,
-    this.beneficiaryDetails,
     this.notes,
-    this.status = EventStatus.upcoming,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
     this.projectName,
     this.photoCount,
     this.volunteerCount,
     this.donationCount,
   });
 
+  /// Parses an admin `public.event` row (with optional `project(name)` join).
   factory Event.fromJson(Map<String, dynamic> json) {
+    final projectJoin = json['project'];
+    final joinedProjectName = projectJoin is Map<String, dynamic>
+        ? projectJoin['name'] as String?
+        : json['project_name'] as String?;
+
     return Event(
       id: json['id'] as String,
       projectId: json['project_id'] as String,
-      title: json['title'] as String?,
       eventDate: DateTime.parse(json['event_date'] as String),
-      eventTime: json['event_time'] as String?,
-      eventEndTime: json['event_end_time'] as String? ?? json['end_time'] as String?,
       location: json['location'] as String?,
       beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
-      beneficiaryDetails: json['beneficiary_details'] as String?,
       notes: json['notes'] as String?,
-      status: EventStatus.fromString(json['status'] as String? ?? 'upcoming'),
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
-      projectName: json['projects'] != null ? json['projects']['name'] as String? : null,
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'] as String)
+          : DateTime.now(),
+      updatedAt: json['updated_at'] != null
+          ? DateTime.parse(json['updated_at'] as String)
+          : DateTime.now(),
+      deletedAt: json['deleted_at'] != null
+          ? DateTime.parse(json['deleted_at'] as String)
+          : null,
+      projectName: joinedProjectName,
+    );
+  }
+
+  /// Parses a row from `get_viewer_events()` RPC (F03 viewer projection).
+  factory Event.fromViewerJson(Map<String, dynamic> json) {
+    final parsedDate = DateTime.parse(json['event_date'] as String);
+    return Event(
+      id: json['id'] as String,
+      projectId: json['project_id'] as String,
+      projectName: json['project_name'] as String?,
+      eventDate: parsedDate,
+      location: json['location'] as String?,
+      beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
+      createdAt: parsedDate,
+      updatedAt: parsedDate,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'project_id': projectId,
-      'title': title,
       'event_date': eventDate.toIso8601String().split('T').first,
-      'event_time': eventTime,
-      'event_end_time': eventEndTime,
       'location': location,
       'beneficiary_count': beneficiaryCount,
-      'beneficiary_details': beneficiaryDetails,
       'notes': notes,
-      'status': status.name,
     };
   }
 
   Event copyWith({
     String? id,
     String? projectId,
-    String? title,
     DateTime? eventDate,
-    String? eventTime,
-    String? eventEndTime,
     String? location,
     int? beneficiaryCount,
-    String? beneficiaryDetails,
     String? notes,
-    EventStatus? status,
     DateTime? createdAt,
     DateTime? updatedAt,
+    DateTime? deletedAt,
     String? projectName,
     int? photoCount,
     int? volunteerCount,
@@ -98,17 +104,13 @@ class Event {
     return Event(
       id: id ?? this.id,
       projectId: projectId ?? this.projectId,
-      title: title ?? this.title,
       eventDate: eventDate ?? this.eventDate,
-      eventTime: eventTime ?? this.eventTime,
-      eventEndTime: eventEndTime ?? this.eventEndTime,
       location: location ?? this.location,
       beneficiaryCount: beneficiaryCount ?? this.beneficiaryCount,
-      beneficiaryDetails: beneficiaryDetails ?? this.beneficiaryDetails,
       notes: notes ?? this.notes,
-      status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       projectName: projectName ?? this.projectName,
       photoCount: photoCount ?? this.photoCount,
       volunteerCount: volunteerCount ?? this.volunteerCount,
@@ -116,73 +118,33 @@ class Event {
     );
   }
 
-  /// Display title — uses custom title if set, otherwise generates one.
-  String get displayTitle => title ?? 'Event on ${_formatDate(eventDate)}';
+  /// Display title — uses project name + date.
+  String get displayTitle => projectName != null && projectName!.isNotEmpty
+      ? '$projectName — ${_formatDate(eventDate)}'
+      : 'Event on ${_formatDate(eventDate)}';
 
   String _formatDate(DateTime date) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
     return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 
-  /// Calculated exact end DateTime for status checks.
-  DateTime get endDateTime {
-    final timeToParse = eventEndTime ?? eventTime;
-    if (timeToParse != null && timeToParse.isNotEmpty) {
-      try {
-        final parts = timeToParse.split(':');
-        if (parts.length >= 2) {
-          final h = int.parse(parts[0]);
-          final m = int.parse(parts[1]);
-          return DateTime(eventDate.year, eventDate.month, eventDate.day, h, m);
-        }
-      } catch (_) {}
-    }
-    // Default to end of event date if no valid time
-    return DateTime(eventDate.year, eventDate.month, eventDate.day, 23, 59, 59);
+  /// Current date in India Standard Time (UTC+05:30).
+  static DateTime get todayIst {
+    final istNow = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    return DateTime(istNow.year, istNow.month, istNow.day);
   }
 
-  /// True if the event end time or date has passed.
-  bool get hasEnded => endDateTime.isBefore(DateTime.now());
-
-  /// Effective status — if explicitly marked upcoming but end time has passed, treat as completed.
-  EventStatus get effectiveStatus {
-    if (status == EventStatus.upcoming && hasEnded) {
-      return EventStatus.completed;
-    }
-    return status;
+  bool get isPast {
+    final d = DateTime(eventDate.year, eventDate.month, eventDate.day);
+    return d.isBefore(todayIst);
   }
+
+  EventStatus get effectiveStatus =>
+      isPast ? EventStatus.completed : EventStatus.upcoming;
 
   bool get isUpcoming => effectiveStatus == EventStatus.upcoming;
   bool get isCompleted => effectiveStatus == EventStatus.completed;
-  bool get isPast => hasEnded;
-
-  /// Formatted time string range (e.g. "11:45 AM - 1:45 PM" or "11:45 AM").
-  String get formattedTimeRange {
-    final startStr = _formatSingleTime(eventTime);
-    final endStr = _formatSingleTime(eventEndTime);
-    if (startStr.isNotEmpty && endStr.isNotEmpty) {
-      return '$startStr – $endStr';
-    } else if (startStr.isNotEmpty) {
-      return startStr;
-    } else if (endStr.isNotEmpty) {
-      return 'Until $endStr';
-    }
-    return '';
-  }
-
-  String _formatSingleTime(String? timeStr) {
-    if (timeStr == null || timeStr.isEmpty) return '';
-    try {
-      final parts = timeStr.split(':');
-      if (parts.length >= 2) {
-        final hour = int.parse(parts[0]);
-        final minute = int.parse(parts[1]);
-        final period = hour >= 12 ? 'PM' : 'AM';
-        final h = hour % 12 == 0 ? 12 : hour % 12;
-        return '$h:${minute.toString().padLeft(2, '0')} $period';
-      }
-    } catch (_) {}
-    return timeStr;
-  }
 }

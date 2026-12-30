@@ -9,11 +9,12 @@ import '../../models/project.dart';
 import '../../models/enums.dart';
 import '../../services/project_service.dart';
 import '../../services/auth_service.dart';
+import '../../utils/error_utils.dart';
 import '../../widgets/scale_tap_wrapper.dart';
 
-/// Events screen — shows project categories as folder cards.
-/// Each card represents a category (e.g., Wednesday Food Donation, Health Camps).
-/// Tapping a card opens the date-wise folder view for that category.
+/// Projects & Events screen — shows projects as folder cards.
+/// Tapping a card opens the date-wise event folder view for that project.
+/// Viewers see only project names derived from `get_viewer_events()`.
 class ProjectListScreen extends ConsumerStatefulWidget {
   const ProjectListScreen({super.key});
 
@@ -42,7 +43,6 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
 
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
-    ref.invalidate(projectListProvider);
   }
 
   void _toggleSearch() {
@@ -51,7 +51,6 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
       if (!_showSearch) {
         _searchController.clear();
         _searchQuery = '';
-        ref.invalidate(projectListProvider);
       }
     });
   }
@@ -73,8 +72,10 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
                   color: AppTheme.dynamicTextPrimary(context),
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Search events...',
-                  hintStyle: GoogleFonts.inter(color: AppTheme.dynamicTextHint(context)),
+                  hintText: 'Search projects...',
+                  hintStyle: GoogleFonts.inter(
+                    color: AppTheme.dynamicTextHint(context),
+                  ),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -82,78 +83,137 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
                   filled: true,
                 ),
               )
-            : const Text('Events'),
+            : const Text('Projects & Events'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.calendar_month_outlined),
+            tooltip: 'Calendar',
+            onPressed: () => context.push(AppRoutes.calendar),
+          ),
           IconButton(
             icon: Icon(_showSearch ? Icons.close : Icons.search),
             onPressed: _toggleSearch,
           ),
-          PopupMenuButton<String>(
-            icon: Icon(
-              Icons.filter_list,
-              color: (_statusFilter != null || _typeFilter != null) ? AppTheme.secondaryColor : null,
-            ),
-            onSelected: (value) {
-              if (value == 'clear') {
-                setState(() { _statusFilter = null; _typeFilter = null; });
-              } else if (value.startsWith('status_')) {
-                final name = value.replaceFirst('status_', '');
-                setState(() => _statusFilter = name == 'all' ? null : ProjectStatus.fromString(name));
-              } else if (value.startsWith('type_')) {
-                final name = value.replaceFirst('type_', '');
-                setState(() => _typeFilter = name == 'all' ? null : ProjectType.fromString(name));
-              }
-              ref.invalidate(projectListProvider);
-            },
-            itemBuilder: (ctx) => [
-              const PopupMenuItem(value: 'clear', child: Text('Clear Filters')),
-              const PopupMenuDivider(),
-              PopupMenuItem(value: 'status_all', child: Text('All Statuses', style: GoogleFonts.inter(fontWeight: FontWeight.w600))),
-              ...ProjectStatus.values.map((s) => PopupMenuItem(
+          if (isAdmin)
+            PopupMenuButton<String>(
+              icon: Icon(
+                Icons.filter_list,
+                color: (_statusFilter != null || _typeFilter != null)
+                    ? AppTheme.secondaryColor
+                    : null,
+              ),
+              onSelected: (value) {
+                if (value == 'clear') {
+                  setState(() {
+                    _statusFilter = null;
+                    _typeFilter = null;
+                  });
+                } else if (value.startsWith('status_')) {
+                  final name = value.replaceFirst('status_', '');
+                  setState(() => _statusFilter =
+                      name == 'all' ? null : ProjectStatus.fromString(name));
+                } else if (value.startsWith('type_')) {
+                  final name = value.replaceFirst('type_', '');
+                  setState(() => _typeFilter =
+                      name == 'all' ? null : ProjectType.fromString(name));
+                }
+              },
+              itemBuilder: (ctx) => [
+                const PopupMenuItem(value: 'clear', child: Text('Clear Filters')),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'status_all',
+                  child: Text(
+                    'All Statuses',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                ...ProjectStatus.values.map(
+                  (s) => PopupMenuItem(
                     value: 'status_${s.name}',
                     child: Row(
                       children: [
                         Icon(_statusIcon(s), size: 18, color: _statusColor(s)),
                         const SizedBox(width: 8),
                         Text(s.displayName),
-                        if (_statusFilter == s) ...[const Spacer(), Icon(Icons.check, size: 18, color: Theme.of(context).colorScheme.primary)],
+                        if (_statusFilter == s) ...[
+                          const Spacer(),
+                          Icon(
+                            Icons.check,
+                            size: 18,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ],
                       ],
                     ),
-                  )),
-              const PopupMenuDivider(),
-              PopupMenuItem(value: 'type_all', child: Text('All Types', style: GoogleFonts.inter(fontWeight: FontWeight.w600))),
-              ...ProjectType.values.map((t) => PopupMenuItem(
+                  ),
+                ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'type_all',
+                  child: Text(
+                    'All Types',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                ...ProjectType.values.map(
+                  (t) => PopupMenuItem(
                     value: 'type_${t.name}',
                     child: Row(
                       children: [
-                        Icon(t == ProjectType.recurring ? Icons.repeat : Icons.trending_up, size: 18, color: Theme.of(context).colorScheme.primary),
+                        Icon(
+                          t == ProjectType.recurring
+                              ? Icons.repeat
+                              : Icons.trending_up,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
                         const SizedBox(width: 8),
                         Text(t.displayName),
-                        if (_typeFilter == t) ...[const Spacer(), Icon(Icons.check, size: 18, color: Theme.of(context).colorScheme.primary)],
+                        if (_typeFilter == t) ...[
+                          const Spacer(),
+                          Icon(
+                            Icons.check,
+                            size: 18,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ],
                       ],
                     ),
-                  )),
-            ],
-          ),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
       body: projectListAsync.when(
-        data: (projects) => _buildCategoryGrid(projects),
+        data: (projects) => _buildCategoryGrid(projects, isAdmin: isAdmin),
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, size: 48, color: AppTheme.errorColor),
-              const SizedBox(height: 16),
-              Text('Error: $e', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () => ref.invalidate(projectListProvider),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 48,
+                  color: AppTheme.errorColor,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  ErrorUtils.friendlyMessage(e),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () => ref.invalidate(projectListProvider),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -161,13 +221,13 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
           ? FloatingActionButton.extended(
               onPressed: () => context.push(AppRoutes.projectAdd),
               icon: const Icon(Icons.add),
-              label: const Text('Add Category'),
+              label: const Text('Add Project'),
             )
           : null,
     );
   }
 
-  Widget _buildCategoryGrid(List<Project> projects) {
+  Widget _buildCategoryGrid(List<Project> projects, {required bool isAdmin}) {
     if (projects.isEmpty) {
       final primary = Theme.of(context).colorScheme.primary;
       return Center(
@@ -175,7 +235,8 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 88, height: 88,
+              width: 88,
+              height: 88,
               decoration: BoxDecoration(
                 color: primary.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(AppTheme.radiusXLarge),
@@ -183,10 +244,17 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
               child: Icon(Icons.event_note_outlined, size: 44, color: primary),
             ),
             const SizedBox(height: 24),
-            Text('No event categories yet', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'No projects yet',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 8),
-            Text('Create your first category to get started',
-                style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              isAdmin
+                  ? 'Create your first project or drive to get started'
+                  : 'No events have been scheduled yet',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           ],
         ),
       );
@@ -201,6 +269,7 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
           return _CategoryFolderCard(
             project: projects[index],
             colorIndex: index,
+            isAdmin: isAdmin,
             onTap: () => context.push('/projects/${projects[index].id}/events'),
           );
         },
@@ -210,69 +279,51 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
 
   IconData _statusIcon(ProjectStatus status) {
     switch (status) {
-      case ProjectStatus.active: return Icons.play_circle_outline;
-      case ProjectStatus.completed: return Icons.check_circle_outline;
-      case ProjectStatus.paused: return Icons.pause_circle_outline;
+      case ProjectStatus.active:
+        return Icons.play_circle_outline;
+      case ProjectStatus.completed:
+        return Icons.check_circle_outline;
+      case ProjectStatus.paused:
+        return Icons.pause_circle_outline;
     }
   }
 
   Color _statusColor(ProjectStatus status) {
     switch (status) {
-      case ProjectStatus.active: return AppTheme.successColor;
-      case ProjectStatus.completed: return AppTheme.primaryColor;
-      case ProjectStatus.paused: return AppTheme.warningColor;
+      case ProjectStatus.active:
+        return AppTheme.successColor;
+      case ProjectStatus.completed:
+        return AppTheme.primaryColor;
+      case ProjectStatus.paused:
+        return AppTheme.warningColor;
     }
-  }
-}
-
-/// Category icons mapped to common NGO activity types.
-IconData _categoryIcon(String? category, bool isRecurring) {
-  if (category == null) return isRecurring ? Icons.repeat : Icons.event;
-  switch (category.toLowerCase()) {
-    case 'food':
-      return Icons.restaurant_outlined;
-    case 'education':
-      return Icons.school_outlined;
-    case 'medical':
-    case 'health':
-      return Icons.local_hospital_outlined;
-    case 'environment':
-      return Icons.eco_outlined;
-    case 'women empowerment':
-      return Icons.female_outlined;
-    case 'child welfare':
-      return Icons.child_care_outlined;
-    case 'community':
-      return Icons.groups_outlined;
-    case 'infrastructure':
-      return Icons.construction_outlined;
-    default:
-      return isRecurring ? Icons.repeat : Icons.event;
   }
 }
 
 /// Rich color palette for category cards — curated jewel tones.
 const _categoryColors = [
-  Color(0xFF8B1A1A),  // Deep maroon (keep)
-  AppTheme.primaryColor,  // Indigo (was 0xFF1565C0)
-  AppTheme.tertiaryColor, // Emerald (was 0xFF2E7D32)
-  AppTheme.secondaryDark, // Gold family (was 0xFFE65100)
-  Color(0xFF4A3B8C),  // Muted amethyst (was 0xFF6A1B9A)
-  AppTheme.infoAccent, // Slate blue (was 0xFF00695C)
-  Color(0xFFC62828),  // Red (keep)
-  AppTheme.primaryDark, // Near-navy (was 0xFF283593)
-  Color(0xFF5C4033),  // Warm espresso (was 0xFF4E342E)
-  Color(0xFF1A5C6B),  // Deep petrol (was 0xFF00838F)
+  Color(0xFF8B1A1A),
+  AppTheme.primaryColor,
+  AppTheme.tertiaryColor,
+  AppTheme.secondaryDark,
+  Color(0xFF4A3B8C),
+  AppTheme.infoAccent,
+  Color(0xFFC62828),
+  AppTheme.primaryDark,
+  Color(0xFF5C4033),
+  Color(0xFF1A5C6B),
 ];
 
 class _CategoryFolderCard extends StatelessWidget {
   final Project project;
   final int colorIndex;
+  final bool isAdmin;
   final VoidCallback onTap;
 
   const _CategoryFolderCard({
     required this.project,
     required this.colorIndex,
+    required this.isAdmin,
     required this.onTap,
   });
 
@@ -301,7 +352,6 @@ class _CategoryFolderCard extends StatelessWidget {
           ),
           child: Stack(
             children: [
-              // Background folder pattern
               Positioned(
                 right: -20,
                 bottom: -15,
@@ -311,7 +361,6 @@ class _CategoryFolderCard extends StatelessWidget {
                   color: Colors.white.withValues(alpha: 0.08),
                 ),
               ),
-              // Content
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
@@ -319,55 +368,40 @@ class _CategoryFolderCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        // Category icon
                         Container(
-                          width: 48, height: 48,
+                          width: 48,
+                          height: 48,
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusMedium),
                           ),
                           child: Icon(
-                            _categoryIcon(project.category, project.isRecurring),
+                            project.isRecurring ? Icons.repeat : Icons.event,
                             color: Colors.white,
                             size: 24,
                           ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                project.name,
-                                style: GoogleFonts.inter(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (project.description != null) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  project.description!,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    color: Colors.white.withValues(alpha: 0.8),
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ],
+                          child: Text(
+                            project.name,
+                            style: GoogleFonts.inter(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        // Arrow
                         Container(
-                          width: 36, height: 36,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSmall),
                           ),
                           child: const Icon(
                             Icons.arrow_forward_ios,
@@ -378,26 +412,29 @@ class _CategoryFolderCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 16),
-                    // Bottom info row
                     Row(
                       children: [
-                        // Status badge
-                        _buildBadge(
-                          project.status.displayName,
-                          icon: _statusIcon(project.status),
-                        ),
-                        const SizedBox(width: 8),
-                        // Type badge
-                        if (project.isRecurring) ...[
+                        if (isAdmin) ...[
                           _buildBadge(
-                            project.recurrenceSummary.isNotEmpty
-                                ? project.recurrenceSummary
-                                : 'Recurring',
-                            icon: Icons.repeat,
+                            project.status.displayName,
+                            icon: _statusIcon(project.status),
                           ),
-                        ] else ...[
-                          if (project.category != null)
-                            _buildBadge(project.category!, icon: Icons.label_outline),
+                          const SizedBox(width: 8),
+                          _buildBadge(
+                            project.isRecurring
+                                ? (project.recurrenceSummary.isNotEmpty
+                                    ? project.recurrenceSummary
+                                    : 'Recurring')
+                                : project.type.displayName,
+                            icon: project.isRecurring
+                                ? Icons.repeat
+                                : Icons.trending_up,
+                          ),
+                        ] else if (project.eventCount != null) ...[
+                          _buildBadge(
+                            '${project.eventCount} event${project.eventCount == 1 ? '' : 's'}',
+                            icon: Icons.event_outlined,
+                          ),
                         ],
                       ],
                     ),
@@ -444,10 +481,12 @@ class _CategoryFolderCard extends StatelessWidget {
 
   IconData _statusIcon(ProjectStatus status) {
     switch (status) {
-      case ProjectStatus.active: return Icons.circle;
-      case ProjectStatus.completed: return Icons.check_circle;
-      case ProjectStatus.paused: return Icons.pause_circle;
+      case ProjectStatus.active:
+        return Icons.circle;
+      case ProjectStatus.completed:
+        return Icons.check_circle;
+      case ProjectStatus.paused:
+        return Icons.pause_circle;
     }
   }
 }
-

@@ -8,10 +8,12 @@ import '../../config/theme.dart';
 import '../../models/project.dart';
 import '../../models/event.dart';
 import '../../models/enums.dart';
+import '../../services/auth_service.dart';
 import '../../services/project_service.dart';
+import '../../services/event_service.dart';
 import '../../utils/error_utils.dart';
 
-/// Full project detail screen with events list, recurrence info, and campaign progress.
+/// Project detail screen with events list and recurrence info.
 class ProjectDetailScreen extends ConsumerWidget {
   final String projectId;
 
@@ -21,6 +23,7 @@ class ProjectDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final projectAsync = ref.watch(projectDetailProvider(projectId));
     final eventsAsync = ref.watch(projectEventsProvider(projectId));
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       body: projectAsync.when(
@@ -30,9 +33,19 @@ class ProjectDetailScreen extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.folder_off_outlined, size: 64, color: AppTheme.textHint),
+                  const Icon(
+                    Icons.folder_off_outlined,
+                    size: 64,
+                    color: AppTheme.textHint,
+                  ),
                   const SizedBox(height: 16),
-                  Text('Project not found', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w600)),
+                  Text(
+                    'Project not found',
+                    style: GoogleFonts.inter(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 24),
                   ElevatedButton.icon(
                     onPressed: () => context.pop(),
@@ -46,29 +59,84 @@ class ProjectDetailScreen extends ConsumerWidget {
           return _ProjectDetailBody(
             project: project,
             eventsAsync: eventsAsync,
+            isAdmin: isAdmin,
             onDelete: () => _deleteProject(context, ref, project),
+            onGenerateEvents: () => _generateEvents(context, ref, project),
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(ErrorUtils.friendlyMessage(e))),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(ErrorUtils.friendlyMessage(e)),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => ref.invalidate(projectDetailProvider(projectId)),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/events/add?projectId=$projectId'),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Event'),
-      ),
+      floatingActionButton: isAdmin
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push('/events/add?projectId=$projectId'),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Event'),
+            )
+          : null,
     );
   }
 
-  Future<void> _deleteProject(BuildContext context, WidgetRef ref, Project project) async {
+  Future<void> _generateEvents(
+    BuildContext context,
+    WidgetRef ref,
+    Project project,
+  ) async {
+    try {
+      final created = await ref
+          .read(eventServiceProvider)
+          .generateRecurringEvents(project.id, weeksAhead: 4);
+      ref.invalidate(projectEventsProvider(project.id));
+      ref.invalidate(upcomingEventsProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              created > 0
+                  ? 'Generated $created upcoming event(s)'
+                  : 'All upcoming events already exist',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ErrorUtils.showErrorSnackBar(context, e);
+      }
+    }
+  }
+
+  Future<void> _deleteProject(
+    BuildContext context,
+    WidgetRef ref,
+    Project project,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Delete Project?'),
-        content: Text('Are you sure you want to delete "${project.name}"? This will also delete all associated events.'),
+        content: Text(
+          'Are you sure you want to delete "${project.name}"? This will hide the project from active lists.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
@@ -83,7 +151,9 @@ class ProjectDetailScreen extends ConsumerWidget {
         await ref.read(projectServiceProvider).deleteProject(project.id);
         ref.invalidate(projectListProvider);
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('"${project.name}" deleted')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('"${project.name}" deleted')),
+          );
           context.pop();
         }
       } catch (e) {
@@ -98,44 +168,71 @@ class ProjectDetailScreen extends ConsumerWidget {
 class _ProjectDetailBody extends StatelessWidget {
   final Project project;
   final AsyncValue<List<Event>> eventsAsync;
+  final bool isAdmin;
   final VoidCallback onDelete;
+  final VoidCallback onGenerateEvents;
 
   const _ProjectDetailBody({
     required this.project,
     required this.eventsAsync,
+    required this.isAdmin,
     required this.onDelete,
+    required this.onGenerateEvents,
   });
+
+  Color get _statusColor {
+    switch (project.status) {
+      case ProjectStatus.active:
+        return AppTheme.statusActiveColor;
+      case ProjectStatus.completed:
+        return AppTheme.primaryColor;
+      case ProjectStatus.paused:
+        return AppTheme.warningColor;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return CustomScrollView(
       slivers: [
         SliverAppBar(
-          expandedHeight: 200,
+          expandedHeight: 190,
           pinned: true,
           backgroundColor: _statusColor,
           foregroundColor: AppTheme.textOnGradient,
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => context.push('/projects/${project.id}/edit'),
-            ),
-            PopupMenuButton<String>(
-              onSelected: (v) { if (v == 'delete') onDelete(); },
-              itemBuilder: (ctx) => [
-                const PopupMenuItem(
-                  value: 'delete',
-                  child: Row(
-                    children: [
-                      Icon(Icons.delete_outline, color: AppTheme.errorColor, size: 20),
-                      SizedBox(width: 8),
-                      Text('Delete', style: TextStyle(color: AppTheme.errorColor)),
+          actions: isAdmin
+              ? [
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () =>
+                        context.push('/projects/${project.id}/edit'),
+                  ),
+                  PopupMenuButton<String>(
+                    onSelected: (v) {
+                      if (v == 'delete') onDelete();
+                    },
+                    itemBuilder: (ctx) => [
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              color: AppTheme.errorColor,
+                              size: 20,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Delete',
+                              style: TextStyle(color: AppTheme.errorColor),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          ],
+                ]
+              : null,
           flexibleSpace: FlexibleSpaceBar(
             background: Container(
               decoration: BoxDecoration(
@@ -151,34 +248,48 @@ class _ProjectDetailBody extends StatelessWidget {
                   children: [
                     const SizedBox(height: 40),
                     Container(
-                      width: 56, height: 56,
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
                         color: AppTheme.textOnGradient.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Icon(
                         project.isRecurring ? Icons.repeat : Icons.trending_up,
-                        color: AppTheme.textOnGradient, size: 28,
+                        color: AppTheme.textOnGradient,
+                        size: 28,
                       ),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       project.name,
-                      style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textOnGradient),
+                      style: GoogleFonts.inter(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textOnGradient,
+                      ),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppTheme.textOnGradient.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(12),
+                    if (isAdmin) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.textOnGradient.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${project.status.displayName} · ${project.type.displayName}',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            color: AppTheme.textOnGradient,
+                          ),
+                        ),
                       ),
-                      child: Text(
-                        '${project.status.displayName} · ${project.projectType.displayName}',
-                        style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textOnGradient),
-                      ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -192,50 +303,52 @@ class _ProjectDetailBody extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 20),
-
-                // Description
-                if (project.description != null) ...[
-                  _buildSectionHeader('Description'),
+                if (isAdmin && project.isRecurring) ...[
+                  _buildSectionHeader('Recurrence'),
                   const SizedBox(height: 8),
                   Container(
-                    width: double.infinity,
                     padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppTheme.dynamicCardColor(context),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-                      boxShadow: AppTheme.cardShadow,
+                    decoration: AppTheme.adaptiveCardDecoration(
+                      context,
+                      radius: AppTheme.radiusLarge,
                     ),
-                    child: Text(
-                      project.description!,
-                      style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textSecondary, height: 1.5),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.repeat,
+                            color: AppTheme.primaryColor,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            project.recurrenceSummary.isNotEmpty
+                                ? project.recurrenceSummary
+                                : 'Recurring schedule',
+                            style: GoogleFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (project.recurrenceDayOfWeek != null)
+                          TextButton.icon(
+                            onPressed: onGenerateEvents,
+                            icon: const Icon(Icons.auto_awesome, size: 16),
+                            label: const Text('Generate 4w'),
+                          ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 24),
                 ],
-
-                // Details card
-                _buildSectionHeader('Details'),
-                const SizedBox(height: 8),
-                _buildDetailsCard(context),
-                const SizedBox(height: 24),
-
-                // Recurrence info
-                if (project.isRecurring) ...[
-                  _buildSectionHeader('Recurrence'),
-                  const SizedBox(height: 8),
-                  _buildRecurrenceCard(),
-                  const SizedBox(height: 24),
-                ],
-
-                // Campaign goal
-                if (project.goalDescription != null || project.targetAmount != null) ...[
-                  _buildSectionHeader('Campaign Goal'),
-                  const SizedBox(height: 8),
-                  _buildCampaignCard(context),
-                  const SizedBox(height: 24),
-                ],
-
-                // Events
                 _buildSectionHeader('Events'),
                 const SizedBox(height: 12),
                 _buildEventsList(context),
@@ -251,117 +364,10 @@ class _ProjectDetailBody extends StatelessWidget {
   Widget _buildSectionHeader(String title) {
     return Text(
       title,
-      style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-    );
-  }
-
-  Widget _buildDetailsCard(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.dynamicCardColor(context),
-        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: Column(
-        children: [
-          _buildInfoRow(Icons.category_outlined, 'Category', project.category ?? 'Not set'),
-          _buildInfoRow(Icons.calendar_today_outlined, 'Start Date',
-              DateFormat('MMM d, yyyy').format(project.startDate)),
-          if (project.endDate != null)
-            _buildInfoRow(Icons.event_outlined, 'End Date',
-                DateFormat('MMM d, yyyy').format(project.endDate!)),
-          if (project.targetBeneficiaryCount != null)
-            _buildInfoRow(Icons.groups_outlined, 'Target Beneficiaries',
-                '${project.targetBeneficiaryCount}'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 36, height: 36,
-            decoration: BoxDecoration(
-              color: _statusColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 18, color: _statusColor),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textHint, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 2),
-                Text(value, style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textPrimary, fontWeight: FontWeight.w500)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRecurrenceCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.primaryColor.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-        border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.15)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.repeat, color: AppTheme.primaryColor),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              project.recurrenceSummary,
-              style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w500, color: AppTheme.primaryColor),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCampaignCard(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.dynamicCardColor(context),
-        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (project.goalDescription != null) ...[
-            Text(
-              project.goalDescription!,
-              style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textPrimary, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (project.targetAmount != null)
-            Row(
-              children: [
-                Icon(Icons.flag_outlined, size: 18, color: AppTheme.secondaryColor),
-                const SizedBox(width: 8),
-                Text(
-                  'Target: ₹${project.targetAmount!.toStringAsFixed(0)}',
-                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.secondaryColor),
-                ),
-              ],
-            ),
-        ],
+      style: GoogleFonts.inter(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: AppTheme.textPrimary,
       ),
     );
   }
@@ -372,120 +378,97 @@ class _ProjectDetailBody extends StatelessWidget {
         if (events.isEmpty) {
           return Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: AppTheme.dynamicCardColor(context),
-              borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
-              boxShadow: AppTheme.cardShadow,
+            padding: const EdgeInsets.all(24),
+            decoration: AppTheme.adaptiveCardDecoration(
+              context,
+              radius: AppTheme.radiusLarge,
             ),
             child: Column(
               children: [
-                Icon(Icons.event_outlined, size: 40, color: AppTheme.textHint),
-                const SizedBox(height: 12),
-                Text('No events yet', style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textSecondary)),
+                const Icon(
+                  Icons.event_busy_outlined,
+                  size: 36,
+                  color: AppTheme.textHint,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'No events yet',
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
               ],
             ),
           );
         }
+
+        final dateFormat = DateFormat('EEE, MMM d, yyyy');
         return Column(
-          children: events.map((event) => _EventTile(
-            event: event,
-            onTap: () => context.push('/events/${event.id}'),
-          )).toList(),
+          children: events.map((event) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: InkWell(
+                onTap: () => context.push('/events/${event.id}'),
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: AppTheme.adaptiveCardDecoration(
+                    context,
+                    radius: AppTheme.radiusMedium,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        event.isUpcoming
+                            ? Icons.schedule
+                            : Icons.check_circle_outline,
+                        color: event.isUpcoming
+                            ? AppTheme.primaryColor
+                            : AppTheme.successColor,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              dateFormat.format(event.eventDate),
+                              style: GoogleFonts.inter(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                            if (event.location != null &&
+                                event.location!.isNotEmpty)
+                              Text(
+                                event.location!,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (event.beneficiaryCount > 0)
+                        Text(
+                          '${event.beneficiaryCount} served',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.infoAccent,
+                          ),
+                        ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
         );
       },
-      loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Text(ErrorUtils.friendlyMessage(e)),
     );
-  }
-
-  Color get _statusColor {
-    switch (project.status) {
-      case ProjectStatus.active: return AppTheme.successColor;
-      case ProjectStatus.completed: return AppTheme.primaryColor;
-      case ProjectStatus.paused: return AppTheme.warningColor;
-    }
-  }
-}
-
-class _EventTile extends StatelessWidget {
-  final Event event;
-  final VoidCallback onTap;
-
-  const _EventTile({required this.event, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppTheme.dynamicCardColor(context),
-        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-              boxShadow: AppTheme.cardShadow,
-            ),
-            child: Row(
-              children: [
-                // Date column
-                Container(
-                  width: 48, height: 48,
-                  decoration: BoxDecoration(
-                    color: _eventStatusColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        DateFormat('MMM').format(event.eventDate).toUpperCase(),
-                        style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: _eventStatusColor),
-                      ),
-                      Text(
-                        '${event.eventDate.day}',
-                        style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: _eventStatusColor),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        event.displayTitle,
-                        style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        event.status.displayName,
-                        style: GoogleFonts.inter(fontSize: 12, color: _eventStatusColor, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: AppTheme.textHint),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Color get _eventStatusColor {
-    switch (event.status) {
-      case EventStatus.upcoming: return AppTheme.secondaryColor;
-      case EventStatus.completed: return AppTheme.successColor;
-      case EventStatus.cancelled: return AppTheme.errorColor;
-    }
   }
 }

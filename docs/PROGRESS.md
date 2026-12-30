@@ -2,6 +2,17 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Step 4: Projects and events (F03)
+- Completed:
+  - Updated `Project`, `Event`, `EventVolunteer`, `EventExpense`, and added `EventSheet` models (`ngo_app/lib/models/project.dart`, `event.dart`, `event_volunteer.dart`) to match PRD v2.0 `public.project`, `public.event`, `public.event_volunteer`, `public.expense`, and `public.event_sheet` columns, plus `Event.fromViewerJson` for `get_viewer_events()` and India Standard Time (`Asia/Kolkata`) date status helpers.
+  - Updated `ProjectService` and `EventService` (`ngo_app/lib/services/project_service.dart`, `event_service.dart`) to use PRD v2.0 singular tables with `deleted_at` soft-deletes, route viewers through `get_viewer_events()`, manage volunteer hours/roles, event-scoped donations, expenses, admin-only `event_sheet` links, and recurring weekly event generation.
+  - Updated `ProjectListScreen`, `ProjectDetailScreen`, `ProjectFormScreen`, `EventFolderScreen`, `EventDetailScreen`, `EventFormScreen`, `CalendarScreen`, `VolunteerPicker`, and `DashboardScreen` (`ngo_app/lib/screens/projects/`, `ngo_app/lib/screens/events/`, `ngo_app/lib/widgets/volunteer_picker.dart`, `ngo_app/lib/screens/dashboard/dashboard_screen.dart`) to enforce `F03` viewer-only fields, support admin-only Google Sheet links, inline donor creation/linking with unique mobile enforcement, volunteer hours, expenses, and form-preserving Retry on save failure.
+- Evidence: `flutter analyze` passed with 0 issues and `flutter test` passed all 34 tests (including new unit tests in `ngo_app/test/models/model_test.dart`).
+- Still untested: Live end-to-end Supabase CRUD, RLS enforcement, and `get_viewer_events()` RPC calls against the live Supabase project (to be verified in Step 7).
+- Blocker: None.
+- Next action: Proceed to Step 5 of `docs/ROADMAP.md` (Media upload to R2 & Google Drive video links `F04`).
+- Related decisions: D02, D05, D06
+
 ## 2026-12-30 — Step 3: Members & celebrations (F01) and Donors & donations (F02)
 - Completed:
   - Updated `Member`, `Donor`, and `Donation` models (`ngo_app/lib/models/member.dart`, `donor.dart`, `donation.dart`, `enums.dart`) to match PRD v2.0 `public.member`, `public.donor`, and `public.donation` columns (`photo`, `type`, `description`, `deleted_at`, case-insensitive `MemberRole.fromString`), plus India Standard Time (UTC+05:30) 7-day birthday/anniversary helpers.

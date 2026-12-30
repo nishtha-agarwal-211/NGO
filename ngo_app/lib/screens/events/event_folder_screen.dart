@@ -9,14 +9,13 @@ import '../../models/project.dart';
 import '../../models/event.dart';
 import '../../models/enums.dart';
 import '../../services/project_service.dart';
+import '../../services/event_service.dart';
 import '../../services/auth_service.dart';
 import '../../utils/error_utils.dart';
 import '../../widgets/scale_tap_wrapper.dart';
 
-/// Event folder screen — shows all events for a project/category as
-/// date-wise folder cards. Each folder represents one event instance
-/// (e.g., a specific Wednesday food donation) with its date, status,
-/// photo count, and summary.
+/// Event folder screen — shows all events for a project as date-wise folder cards.
+/// Viewers see project name, event date, location, and beneficiary count (F03).
 class EventFolderScreen extends ConsumerWidget {
   final String projectId;
 
@@ -37,9 +36,16 @@ class EventFolderScreen extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.folder_off_outlined, size: 64, color: AppTheme.dynamicTextHint(context)),
+                  Icon(
+                    Icons.folder_off_outlined,
+                    size: 64,
+                    color: AppTheme.dynamicTextHint(context),
+                  ),
                   const SizedBox(height: 16),
-                  Text('Category not found', style: Theme.of(context).textTheme.titleLarge),
+                  Text(
+                    'Project not found',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                   const SizedBox(height: 24),
                   ElevatedButton.icon(
                     onPressed: () => context.pop(),
@@ -57,6 +63,8 @@ class EventFolderScreen extends ConsumerWidget {
           eventsAsync: eventsAsync,
           isAdmin: isAdmin,
           onDeleteProject: () => _deleteProject(context, ref, project),
+          onGenerateEvents: () => _generateEvents(context, ref, project),
+          onRetryEvents: () => ref.invalidate(projectEventsProvider(projectId)),
         );
       },
       loading: () => Scaffold(
@@ -65,20 +73,71 @@ class EventFolderScreen extends ConsumerWidget {
       ),
       error: (e, _) => Scaffold(
         appBar: AppBar(title: const Text('Events')),
-        body: Center(child: Text(ErrorUtils.friendlyMessage(e))),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(ErrorUtils.friendlyMessage(e)),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => ref.invalidate(projectDetailProvider(projectId)),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Future<void> _deleteProject(BuildContext context, WidgetRef ref, Project project) async {
+  Future<void> _generateEvents(
+    BuildContext context,
+    WidgetRef ref,
+    Project project,
+  ) async {
+    try {
+      final count = await ref
+          .read(eventServiceProvider)
+          .generateRecurringEvents(project.id, weeksAhead: 4);
+      ref.invalidate(projectEventsProvider(project.id));
+      ref.invalidate(upcomingEventsProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              count > 0
+                  ? 'Generated $count upcoming event(s)'
+                  : 'Upcoming events already exist',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) ErrorUtils.showErrorSnackBar(context, e);
+    }
+  }
+
+  Future<void> _deleteProject(
+    BuildContext context,
+    WidgetRef ref,
+    Project project,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLarge)),
-        title: const Text('Delete Category?'),
-        content: Text('Are you sure you want to delete "${project.name}"? This will also delete all associated events and photos.'),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+        ),
+        title: const Text('Delete Project?'),
+        content: Text(
+          'Are you sure you want to delete "${project.name}"?',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
@@ -93,7 +152,9 @@ class EventFolderScreen extends ConsumerWidget {
         await ref.read(projectServiceProvider).deleteProject(project.id);
         ref.invalidate(projectListProvider);
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('"${project.name}" deleted')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('"${project.name}" deleted')),
+          );
           context.pop();
         }
       } catch (e) {
@@ -110,12 +171,16 @@ class _EventFolderBody extends StatelessWidget {
   final AsyncValue<List<Event>> eventsAsync;
   final bool isAdmin;
   final VoidCallback onDeleteProject;
+  final VoidCallback onGenerateEvents;
+  final VoidCallback onRetryEvents;
 
   const _EventFolderBody({
     required this.project,
     required this.eventsAsync,
     required this.isAdmin,
     required this.onDeleteProject,
+    required this.onGenerateEvents,
+    required this.onRetryEvents,
   });
 
   @override
@@ -123,7 +188,6 @@ class _EventFolderBody extends StatelessWidget {
     return Scaffold(
       body: CustomScrollView(
         slivers: [
-          // Hero header with category info
           SliverAppBar(
             expandedHeight: 180,
             pinned: true,
@@ -131,21 +195,36 @@ class _EventFolderBody extends StatelessWidget {
             foregroundColor: Colors.white,
             actions: [
               if (isAdmin) ...[
+                if (project.isRecurring && project.recurrenceDayOfWeek != null)
+                  IconButton(
+                    icon: const Icon(Icons.auto_awesome),
+                    onPressed: onGenerateEvents,
+                    tooltip: 'Generate 4 Weeks',
+                  ),
                 IconButton(
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () => context.push('/projects/${project.id}/edit'),
-                  tooltip: 'Edit Category',
+                  tooltip: 'Edit Project',
                 ),
                 PopupMenuButton<String>(
-                  onSelected: (v) { if (v == 'delete') onDeleteProject(); },
+                  onSelected: (v) {
+                    if (v == 'delete') onDeleteProject();
+                  },
                   itemBuilder: (ctx) => [
                     const PopupMenuItem(
                       value: 'delete',
                       child: Row(
                         children: [
-                          Icon(Icons.delete_outline, color: AppTheme.errorColor, size: 20),
+                          Icon(
+                            Icons.delete_outline,
+                            color: AppTheme.errorColor,
+                            size: 20,
+                          ),
                           SizedBox(width: 8),
-                          Text('Delete', style: TextStyle(color: AppTheme.errorColor)),
+                          Text(
+                            'Delete',
+                            style: TextStyle(color: AppTheme.errorColor),
+                          ),
                         ],
                       ),
                     ),
@@ -159,7 +238,10 @@ class _EventFolderBody extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [_headerColor, _headerColor.withValues(alpha: 0.75)],
+                    colors: [
+                      _headerColor,
+                      _headerColor.withValues(alpha: 0.75),
+                    ],
                   ),
                 ),
                 child: SafeArea(
@@ -169,16 +251,18 @@ class _EventFolderBody extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         const SizedBox(height: 40),
-                        // Category icon
                         Container(
-                          width: 52, height: 52,
+                          width: 52,
+                          height: 52,
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusMedium),
                           ),
                           child: Icon(
                             project.isRecurring ? Icons.repeat : Icons.event,
-                            color: Colors.white, size: 26,
+                            color: Colors.white,
+                            size: 26,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -193,18 +277,20 @@ class _EventFolderBody extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 6),
-                        // Info badges
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _headerBadge(project.status.displayName),
-                            if (project.isRecurring && project.recurrenceSummary.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              _headerBadge(project.recurrenceSummary),
+                        if (isAdmin) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _headerBadge(project.status.displayName),
+                              if (project.isRecurring &&
+                                  project.recurrenceSummary.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                _headerBadge(project.recurrenceSummary),
+                              ],
                             ],
-                          ],
-                        ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -212,36 +298,6 @@ class _EventFolderBody extends StatelessWidget {
               ),
             ),
           ),
-
-          // Description section
-          if (project.description != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: AppTheme.adaptiveCardDecoration(
-                    context,
-                    radius: AppTheme.radiusMedium,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.info_outline, size: 18, color: _headerColor.withValues(alpha: 0.8)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          project.description!,
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                height: 1.4,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
 
           // Section header
           SliverToBoxAdapter(
@@ -259,22 +315,27 @@ class _EventFolderBody extends StatelessWidget {
                   ),
                   const Spacer(),
                   eventsAsync.whenOrNull(
-                    data: (events) => Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _headerColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-                      ),
-                      child: Text(
-                        '${events.length} event${events.length == 1 ? '' : 's'}',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _headerColor,
+                        data: (events) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _headerColor.withValues(alpha: 0.12),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSmall),
+                          ),
+                          child: Text(
+                            '${events.length} event${events.length == 1 ? '' : 's'}',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: _headerColor,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ) ?? const SizedBox.shrink(),
+                      ) ??
+                      const SizedBox.shrink(),
                 ],
               ),
             ),
@@ -296,17 +357,23 @@ class _EventFolderBody extends StatelessWidget {
                       ),
                       child: Column(
                         children: [
-                          Icon(Icons.folder_open_outlined, size: 48, color: AppTheme.dynamicTextHint(context)),
+                          Icon(
+                            Icons.folder_open_outlined,
+                            size: 48,
+                            color: AppTheme.dynamicTextHint(context),
+                          ),
                           const SizedBox(height: 16),
                           Text(
                             'No events yet',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Tap + to add the first event',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
+                          if (isAdmin) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Tap + to add the first event',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -314,7 +381,6 @@ class _EventFolderBody extends StatelessWidget {
                 );
               }
 
-              // Group events by month for visual separation
               final groupedEvents = _groupByMonth(events);
 
               return SliverList(
@@ -343,13 +409,26 @@ class _EventFolderBody extends StatelessWidget {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(40),
-                  child: Text('Error loading events: $e', style: TextStyle(color: AppTheme.errorColor)),
+                  child: Column(
+                    children: [
+                      Text(
+                        ErrorUtils.friendlyMessage(e),
+                        style: const TextStyle(color: AppTheme.errorColor),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: onRetryEvents,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
 
-          // Bottom padding for FAB
           const SliverToBoxAdapter(child: SizedBox(height: 100)),
         ],
       ),
@@ -372,7 +451,11 @@ class _EventFolderBody extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: GoogleFonts.inter(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600),
+        style: GoogleFonts.inter(
+          fontSize: 12,
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -390,14 +473,16 @@ class _EventFolderBody extends StatelessWidget {
 
   Color get _headerColor {
     switch (project.status) {
-      case ProjectStatus.active: return AppTheme.statusActiveColor;
-      case ProjectStatus.completed: return AppTheme.primaryColor;
-      case ProjectStatus.paused: return AppTheme.warningColor;
+      case ProjectStatus.active:
+        return AppTheme.statusActiveColor;
+      case ProjectStatus.completed:
+        return AppTheme.primaryColor;
+      case ProjectStatus.paused:
+        return AppTheme.warningColor;
     }
   }
 }
 
-/// A month section with header and date folder tiles.
 class _MonthSection extends StatelessWidget {
   final String monthLabel;
   final List<Event> events;
@@ -416,7 +501,6 @@ class _MonthSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Month header
           Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 8),
             child: Text(
@@ -427,12 +511,13 @@ class _MonthSection extends StatelessWidget {
                   ),
             ),
           ),
-          // Event date folders
-          ...events.map((event) => _DateFolderTile(
-            event: event,
-            accentColor: headerColor,
-            onTap: () => context.push('/events/${event.id}'),
-          )),
+          ...events.map(
+            (event) => _DateFolderTile(
+              event: event,
+              accentColor: headerColor,
+              onTap: () => context.push('/events/${event.id}'),
+            ),
+          ),
           const SizedBox(height: 8),
         ],
       ),
@@ -440,7 +525,6 @@ class _MonthSection extends StatelessWidget {
   }
 }
 
-/// A single date folder tile — represents one event instance.
 class _DateFolderTile extends StatelessWidget {
   final Event event;
   final Color accentColor;
@@ -456,11 +540,6 @@ class _DateFolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final dateFormat = DateFormat('EEE, MMM d, yyyy');
     final effectiveStatus = event.effectiveStatus;
-    final isCancelled = effectiveStatus == EventStatus.cancelled;
-
-    final dateSub = event.formattedTimeRange.isNotEmpty
-        ? '${dateFormat.format(event.eventDate)} · ${event.formattedTimeRange}'
-        : dateFormat.format(event.eventDate);
 
     return ScaleTapWrapper(
       onTap: onTap,
@@ -476,9 +555,9 @@ class _DateFolderTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              // Date block (mini calendar style)
               Container(
-                width: 52, height: 56,
+                width: 52,
+                height: 56,
                 decoration: BoxDecoration(
                   color: _statusColor(effectiveStatus).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
@@ -507,27 +586,19 @@ class _DateFolderTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 14),
-              // Event info
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      event.displayTitle,
+                      dateFormat.format(event.eventDate),
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
-                            decoration: isCancelled ? TextDecoration.lineThrough : null,
                           ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      dateSub,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
                     const SizedBox(height: 6),
-                    // Info chips row
                     Row(
                       children: [
                         _infoChip(
@@ -545,7 +616,8 @@ class _DateFolderTile extends StatelessWidget {
                             icon: Icons.groups_outlined,
                           ),
                         ],
-                        if (event.location != null) ...[
+                        if (event.location != null &&
+                            event.location!.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           Flexible(
                             child: _infoChip(
@@ -561,7 +633,6 @@ class _DateFolderTile extends StatelessWidget {
                   ],
                 ),
               ),
-              // Folder arrow
               Icon(
                 Icons.chevron_right,
                 color: AppTheme.dynamicTextHint(context),
@@ -574,7 +645,12 @@ class _DateFolderTile extends StatelessWidget {
     );
   }
 
-  Widget _infoChip(BuildContext context, String label, {required Color color, required IconData icon}) {
+  Widget _infoChip(
+    BuildContext context,
+    String label, {
+    required Color color,
+    required IconData icon,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
@@ -589,7 +665,11 @@ class _DateFolderTile extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: color),
+              style: GoogleFonts.inter(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -601,18 +681,23 @@ class _DateFolderTile extends StatelessWidget {
 
   Color _statusColor(EventStatus status) {
     switch (status) {
-      case EventStatus.upcoming: return AppTheme.primaryColor;
-      case EventStatus.completed: return AppTheme.successColor;
-      case EventStatus.cancelled: return AppTheme.errorColor;
+      case EventStatus.upcoming:
+        return AppTheme.primaryColor;
+      case EventStatus.completed:
+        return AppTheme.successColor;
+      case EventStatus.cancelled:
+        return AppTheme.errorColor;
     }
   }
 
   IconData _statusIcon(EventStatus status) {
     switch (status) {
-      case EventStatus.upcoming: return Icons.schedule;
-      case EventStatus.completed: return Icons.check_circle_outline;
-      case EventStatus.cancelled: return Icons.cancel_outlined;
+      case EventStatus.upcoming:
+        return Icons.schedule;
+      case EventStatus.completed:
+        return Icons.check_circle_outline;
+      case EventStatus.cancelled:
+        return Icons.cancel_outlined;
     }
   }
 }
-

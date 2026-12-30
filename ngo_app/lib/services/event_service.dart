@@ -1,103 +1,55 @@
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/event.dart';
-import '../models/enums.dart';
+import '../models/project.dart';
 import '../models/event_volunteer.dart';
 import '../models/donation.dart';
 import '../config/constants.dart';
 import 'auth_service.dart';
 
-/// Service for event CRUD, volunteer management, donation logging,
-/// expense tracking, and weekly event auto-generation.
+/// Service for event CRUD, volunteer hours, event donations,
+/// expenses, admin-only donor spreadsheet links, and recurring event generation (PRD v2.0).
 class EventService {
   final SupabaseClient _client;
 
-  /// Throttle: skip _syncPastEventStatuses if it ran less than 5 minutes ago.
-  static DateTime? _lastSyncTime;
-
   EventService(this._client);
-
-  /// Sync event statuses in DB — mark any events whose end time/date has passed as 'completed'.
-  Future<void> _syncPastEventStatuses() async {
-    final now = DateTime.now();
-    if (_lastSyncTime != null &&
-        now.difference(_lastSyncTime!).inMinutes < 5) {
-      return; // Already synced recently — skip to avoid extra DB round-trips.
-    }
-    _lastSyncTime = now;
-
-    try {
-      final todayStr = now.toIso8601String().split('T').first;
-
-      // 1. Mark events on past dates as completed
-      await _client
-          .from(AppConstants.eventsTable)
-          .update({'status': 'completed'})
-          .eq('status', 'upcoming')
-          .lt('event_date', todayStr);
-
-      // 2. Check today's upcoming events if their end time has passed
-      final todayEventsResponse = await _client
-          .from(AppConstants.eventsTable)
-          .select('id, event_date, event_time, event_end_time')
-          .eq('status', 'upcoming')
-          .eq('event_date', todayStr);
-
-      final todayEvents = todayEventsResponse as List;
-      final idsToComplete = <String>[];
-
-      for (final e in todayEvents) {
-        final timeToParse = (e['event_end_time'] ?? e['event_time']) as String?;
-        if (timeToParse != null && timeToParse.isNotEmpty) {
-          try {
-            final parts = timeToParse.split(':');
-            if (parts.length >= 2) {
-              final h = int.parse(parts[0]);
-              final m = int.parse(parts[1]);
-              final endDateTime = DateTime(now.year, now.month, now.day, h, m);
-              if (endDateTime.isBefore(now)) {
-                idsToComplete.add(e['id'] as String);
-              }
-            }
-          } catch (e) {
-            debugPrint('[EventService] Failed to parse time "$timeToParse": $e');
-          }
-        }
-      }
-
-      if (idsToComplete.isNotEmpty) {
-        await _client
-            .from(AppConstants.eventsTable)
-            .update({'status': 'completed'})
-            .inFilter('id', idsToComplete);
-      }
-    } catch (e) {
-      debugPrint('[EventService] _syncPastEventStatuses error: $e');
-    }
-  }
 
   // ─── Events CRUD ──────────────────────────────────────────────
 
-  /// Fetch all events, optionally filtered.
+  /// Fetch all events (admin: `public.event`, viewer: `get_viewer_events()`).
   Future<List<Event>> getEvents({
     String? projectId,
-    EventStatus? statusFilter,
     DateTime? fromDate,
     DateTime? toDate,
+    bool isAdmin = true,
   }) async {
-    await _syncPastEventStatuses();
+    if (!isAdmin) {
+      final response = await _client.rpc('get_viewer_events');
+      var events = (response as List)
+          .map((json) => Event.fromViewerJson(json as Map<String, dynamic>))
+          .toList();
+      if (projectId != null) {
+        events = events.where((e) => e.projectId == projectId).toList();
+      }
+      if (fromDate != null) {
+        final from = DateTime(fromDate.year, fromDate.month, fromDate.day);
+        events = events.where((e) => !e.eventDate.isBefore(from)).toList();
+      }
+      if (toDate != null) {
+        final to = DateTime(toDate.year, toDate.month, toDate.day);
+        events = events.where((e) => !e.eventDate.isAfter(to)).toList();
+      }
+      return events;
+    }
 
     var query = _client
-        .from(AppConstants.eventsTable)
-        .select('*, projects(name)');
+        .from(AppConstants.eventTable)
+        .select('*, project(name)')
+        .isFilter('deleted_at', null);
 
     if (projectId != null) {
       query = query.eq('project_id', projectId);
-    }
-    if (statusFilter != null) {
-      query = query.eq('status', statusFilter.name);
     }
     if (fromDate != null) {
       query = query.gte('event_date', fromDate.toIso8601String().split('T').first);
@@ -107,288 +59,340 @@ class EventService {
     }
 
     final response = await query.order('event_date', ascending: false);
-    return (response as List).map((json) => Event.fromJson(json)).toList();
+    return (response as List)
+        .map((json) => Event.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
-  /// Fetch a single event by ID with project name.
-  Future<Event?> getEventById(String id) async {
+  /// Fetch a single event by ID (admin: `public.event`, viewer: `get_viewer_events()`).
+  Future<Event?> getEventById(String id, {bool isAdmin = true}) async {
+    if (!isAdmin) {
+      final response = await _client.rpc('get_viewer_events');
+      for (final row in (response as List)) {
+        final event = Event.fromViewerJson(row as Map<String, dynamic>);
+        if (event.id == id) return event;
+      }
+      return null;
+    }
+
     final response = await _client
-        .from(AppConstants.eventsTable)
-        .select('*, projects(name)')
+        .from(AppConstants.eventTable)
+        .select('*, project(name)')
         .eq('id', id)
+        .isFilter('deleted_at', null)
         .maybeSingle();
 
     if (response == null) return null;
     return Event.fromJson(response);
   }
 
-  /// Create a new event.
+  /// Create a new event (admin-only).
   Future<Event> createEvent(Event event) async {
+    final payload = {
+      ...event.toJson(),
+      'created_by': _client.auth.currentUser?.id,
+    };
     final response = await _client
-        .from(AppConstants.eventsTable)
-        .insert(event.toJson())
-        .select('*, projects(name)')
+        .from(AppConstants.eventTable)
+        .insert(payload)
+        .select('*, project(name)')
         .single();
 
     return Event.fromJson(response);
   }
 
-  /// Update an existing event.
+  /// Update an existing event (admin-only).
   Future<Event> updateEvent(Event event) async {
     final response = await _client
-        .from(AppConstants.eventsTable)
+        .from(AppConstants.eventTable)
         .update(event.toJson())
         .eq('id', event.id)
-        .select('*, projects(name)')
+        .isFilter('deleted_at', null)
+        .select('*, project(name)')
         .single();
 
     return Event.fromJson(response);
   }
 
-  /// Delete an event.
+  /// Soft-delete an event (admin-only).
   Future<void> deleteEvent(String id) async {
-    await _client.from(AppConstants.eventsTable).delete().eq('id', id);
-  }
-
-  /// Mark an event as completed.
-  Future<void> completeEvent(String id) async {
     await _client
-        .from(AppConstants.eventsTable)
-        .update({'status': 'completed'})
+        .from(AppConstants.eventTable)
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', id);
   }
 
-  /// Get upcoming events (today and future).
-  Future<List<Event>> getUpcomingEvents({int limit = 10}) async {
-    await _syncPastEventStatuses();
+  /// Get upcoming events (today IST and future).
+  Future<List<Event>> getUpcomingEvents({
+    int limit = 10,
+    bool isAdmin = true,
+  }) async {
+    final todayIstStr = Event.todayIst.toIso8601String().split('T').first;
 
-    final today = DateTime.now().toIso8601String().split('T').first;
+    if (!isAdmin) {
+      final response = await _client.rpc('get_viewer_events');
+      final events = (response as List)
+          .map((json) => Event.fromViewerJson(json as Map<String, dynamic>))
+          .where((e) => e.isUpcoming)
+          .toList()
+        ..sort((a, b) => a.eventDate.compareTo(b.eventDate));
+      return events.take(limit).toList();
+    }
+
     final response = await _client
-        .from(AppConstants.eventsTable)
-        .select('*, projects(name)')
-        .gte('event_date', today)
-        .eq('status', 'upcoming')
+        .from(AppConstants.eventTable)
+        .select('*, project(name)')
+        .gte('event_date', todayIstStr)
+        .isFilter('deleted_at', null)
         .order('event_date', ascending: true)
         .limit(limit);
 
-    final events = (response as List).map((json) => Event.fromJson(json)).toList();
-    return events.where((e) => e.isUpcoming).toList();
+    return (response as List)
+        .map((json) => Event.fromJson(json as Map<String, dynamic>))
+        .toList();
   }
 
   /// Get events for a date range (calendar view).
   Future<Map<DateTime, List<Event>>> getEventsForCalendar(
-      DateTime firstDay, DateTime lastDay) async {
-    await _syncPastEventStatuses();
-
-    final response = await _client
-        .from(AppConstants.eventsTable)
-        .select('*, projects(name)')
-        .gte('event_date', firstDay.toIso8601String().split('T').first)
-        .lte('event_date', lastDay.toIso8601String().split('T').first)
-        .order('event_date', ascending: true);
-
-    final events =
-        (response as List).map((json) => Event.fromJson(json)).toList();
+    DateTime firstDay,
+    DateTime lastDay, {
+    bool isAdmin = true,
+  }) async {
+    final events = await getEvents(
+      fromDate: firstDay,
+      toDate: lastDay,
+      isAdmin: isAdmin,
+    );
 
     final map = <DateTime, List<Event>>{};
     for (final event in events) {
       final dateKey = DateTime(
-          event.eventDate.year, event.eventDate.month, event.eventDate.day);
+        event.eventDate.year,
+        event.eventDate.month,
+        event.eventDate.day,
+      );
       map.putIfAbsent(dateKey, () => []).add(event);
     }
     return map;
   }
 
-  /// Get event count.
-  Future<int> getEventCount() async {
-    final response =
-        await _client.from(AppConstants.eventsTable).select('id');
-    return (response as List).length;
-  }
-
-  /// Get this month's event count.
-  Future<int> getThisMonthEventCount() async {
-    final now = DateTime.now();
-    final firstDay = DateTime(now.year, now.month, 1);
-    final lastDay = DateTime(now.year, now.month + 1, 0);
-
-    final response = await _client
-        .from(AppConstants.eventsTable)
-        .select('id')
-        .gte('event_date', firstDay.toIso8601String().split('T').first)
-        .lte('event_date', lastDay.toIso8601String().split('T').first);
-
-    return (response as List).length;
-  }
-
-  // ─── Volunteers ───────────────────────────────────────────────
+  // ─── Volunteers (admin-only) ──────────────────────────────────
 
   /// Get volunteers for an event.
   Future<List<EventVolunteer>> getEventVolunteers(String eventId) async {
     final response = await _client
-        .from(AppConstants.eventVolunteersTable)
-        .select('*, members(name)')
+        .from(AppConstants.eventVolunteerTable)
+        .select('*, member(name)')
         .eq('event_id', eventId)
+        .isFilter('deleted_at', null)
         .order('created_at', ascending: true);
 
     return (response as List)
-        .map((json) => EventVolunteer.fromJson(json))
+        .map((json) => EventVolunteer.fromJson(json as Map<String, dynamic>))
         .toList();
   }
 
-  /// Add a volunteer to an event (by member ID).
-  Future<void> addMemberVolunteer(String eventId, String memberId) async {
-    await _client.from(AppConstants.eventVolunteersTable).insert({
+  /// Add a member volunteer to an event with hours and optional role.
+  Future<EventVolunteer> addMemberVolunteer(
+    String eventId,
+    String memberId, {
+    double hours = 0,
+    String? role,
+  }) async {
+    final payload = {
       'event_id': eventId,
       'member_id': memberId,
-    });
+      'hours': hours,
+      'role': role,
+      'created_by': _client.auth.currentUser?.id,
+    };
+    final response = await _client
+        .from(AppConstants.eventVolunteerTable)
+        .insert(payload)
+        .select('*, member(name)')
+        .single();
+    return EventVolunteer.fromJson(response);
   }
 
-  /// Add an ad-hoc volunteer to an event (by name).
-  Future<void> addAdHocVolunteer(String eventId, String name) async {
-    await _client.from(AppConstants.eventVolunteersTable).insert({
-      'event_id': eventId,
-      'volunteer_name': name,
-    });
+  /// Update a volunteer's hours or role.
+  Future<EventVolunteer> updateVolunteer(
+    String volunteerId, {
+    required double hours,
+    String? role,
+  }) async {
+    final response = await _client
+        .from(AppConstants.eventVolunteerTable)
+        .update({'hours': hours, 'role': role})
+        .eq('id', volunteerId)
+        .isFilter('deleted_at', null)
+        .select('*, member(name)')
+        .single();
+    return EventVolunteer.fromJson(response);
   }
 
-  /// Remove a volunteer from an event.
+  /// Soft-delete a volunteer from an event.
   Future<void> removeVolunteer(String volunteerId) async {
     await _client
-        .from(AppConstants.eventVolunteersTable)
-        .delete()
+        .from(AppConstants.eventVolunteerTable)
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', volunteerId);
   }
 
-  // ─── Donations (event-scoped) ─────────────────────────────────
+  // ─── Donations (event-scoped, admin-only) ─────────────────────
 
   /// Get donations for an event.
   Future<List<Donation>> getEventDonations(String eventId) async {
     final response = await _client
-        .from(AppConstants.donationsTable)
-        .select('*, donors(name)')
+        .from(AppConstants.donationTable)
+        .select('*, donor(name), project(name), event(event_date, location)')
         .eq('event_id', eventId)
+        .isFilter('deleted_at', null)
         .order('created_at', ascending: false);
 
     return (response as List)
-        .map((json) => Donation.fromJson(json))
+        .map((json) => Donation.fromJson(json as Map<String, dynamic>))
         .toList();
   }
 
   /// Log a donation for an event.
   Future<Donation> logEventDonation(Donation donation) async {
+    final payload = {
+      ...donation.toJson(),
+      'created_by': _client.auth.currentUser?.id,
+    };
     final response = await _client
-        .from(AppConstants.donationsTable)
-        .insert(donation.toJson())
-        .select('*, donors(name)')
+        .from(AppConstants.donationTable)
+        .insert(payload)
+        .select('*, donor(name), project(name), event(event_date, location)')
         .single();
 
     return Donation.fromJson(response);
   }
 
-  /// Delete a donation.
+  /// Soft-delete a donation.
   Future<void> deleteDonation(String id) async {
-    await _client.from(AppConstants.donationsTable).delete().eq('id', id);
+    await _client
+        .from(AppConstants.donationTable)
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', id);
   }
 
-  // ─── Expenses ─────────────────────────────────────────────────
+  // ─── Expenses (admin-only) ────────────────────────────────────
 
   /// Get expenses for an event.
   Future<List<EventExpense>> getEventExpenses(String eventId) async {
     final response = await _client
-        .from(AppConstants.eventExpensesTable)
+        .from(AppConstants.expenseTable)
         .select()
         .eq('event_id', eventId)
+        .isFilter('deleted_at', null)
         .order('created_at', ascending: true);
 
     return (response as List)
-        .map((json) => EventExpense.fromJson(json))
+        .map((json) => EventExpense.fromJson(json as Map<String, dynamic>))
         .toList();
   }
 
   /// Add an expense to an event.
   Future<EventExpense> addExpense(EventExpense expense) async {
+    final payload = {
+      ...expense.toJson(),
+      'created_by': _client.auth.currentUser?.id,
+    };
     final response = await _client
-        .from(AppConstants.eventExpensesTable)
-        .insert(expense.toJson())
+        .from(AppConstants.expenseTable)
+        .insert(payload)
         .select()
         .single();
 
     return EventExpense.fromJson(response);
   }
 
-  /// Delete an expense.
+  /// Soft-delete an expense.
   Future<void> deleteExpense(String id) async {
-    await _client.from(AppConstants.eventExpensesTable).delete().eq('id', id);
+    await _client
+        .from(AppConstants.expenseTable)
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', id);
+  }
+
+  // ─── Donor Spreadsheet Links (admin-only, F03) ────────────────
+
+  /// Get saved Google Sheet links for an event.
+  Future<List<EventSheet>> getEventSheets(String eventId) async {
+    final response = await _client
+        .from(AppConstants.eventSheetTable)
+        .select()
+        .eq('event_id', eventId)
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: false);
+
+    return (response as List)
+        .map((json) => EventSheet.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Save a Google Sheet link on an event.
+  Future<EventSheet> addEventSheet(EventSheet sheet) async {
+    final payload = {
+      ...sheet.toJson(),
+      'created_by': _client.auth.currentUser?.id,
+    };
+    final response = await _client
+        .from(AppConstants.eventSheetTable)
+        .insert(payload)
+        .select()
+        .single();
+
+    return EventSheet.fromJson(response);
+  }
+
+  /// Soft-delete a saved Google Sheet link.
+  Future<void> deleteEventSheet(String id) async {
+    await _client
+        .from(AppConstants.eventSheetTable)
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', id);
   }
 
   // ─── Weekly Event Auto-generation ─────────────────────────────
 
-  /// Generate upcoming weekly events for a recurring project.
-  /// Creates event instances for the next [weeksAhead] weeks
-  /// if they don't already exist.
+  /// Generate upcoming weekly events for a recurring project whose `recurrence_rule`
+  /// specifies a weekday (e.g. "Every Wednesday").
   Future<int> generateRecurringEvents(
     String projectId, {
     int weeksAhead = 4,
   }) async {
-    // Get the project to know recurrence config
-    final projectResponse = await _client
-        .from(AppConstants.projectsTable)
+    final projectRow = await _client
+        .from(AppConstants.projectTable)
         .select()
         .eq('id', projectId)
+        .isFilter('deleted_at', null)
         .single();
 
-    final dayOfWeek = projectResponse['recurrence_day_of_week'] as int?;
-    final time = projectResponse['recurrence_time'] as String?;
-    final endTime = projectResponse['recurrence_end_time'] as String?;
-    final location = projectResponse['recurrence_location'] as String?;
-    final projectName = projectResponse['name'] as String;
-
+    final project = Project.fromJson(projectRow);
+    final dayOfWeek = project.recurrenceDayOfWeek;
     if (dayOfWeek == null) return 0;
 
-    // Find existing event dates to avoid duplicates
-    final now = DateTime.now();
-    final endDate = now.add(Duration(days: weeksAhead * 7));
+    final today = Event.todayIst;
+    final endDate = today.add(Duration(days: weeksAhead * 7));
 
     final existingResponse = await _client
-        .from(AppConstants.eventsTable)
+        .from(AppConstants.eventTable)
         .select('event_date')
         .eq('project_id', projectId)
-        .gte('event_date', now.toIso8601String().split('T').first)
+        .isFilter('deleted_at', null)
+        .gte('event_date', today.toIso8601String().split('T').first)
         .lte('event_date', endDate.toIso8601String().split('T').first);
 
     final existingDates = (existingResponse as List)
         .map((e) => e['event_date'] as String)
         .toSet();
 
-    // Calculate the next N target dates
     final targetDates = <DateTime>[];
-    final today = DateTime(now.year, now.month, now.day);
     var cursor = today;
-    // Database convention: 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
-    // Dart convention: 1 = Monday, ..., 6 = Saturday, 7 = Sunday.
-    // cursor.weekday % 7 maps Sunday (7) -> 0, matching DB convention.
     while (cursor.weekday % 7 != dayOfWeek) {
       cursor = cursor.add(const Duration(days: 1));
-    }
-    // If cursor is today and the event has already ended today, start from next week
-    if (cursor.isAtSameMomentAs(today)) {
-      final timeToParse = endTime ?? time;
-      if (timeToParse != null && timeToParse.isNotEmpty) {
-        try {
-          final parts = timeToParse.split(':');
-          if (parts.length >= 2) {
-            final h = int.parse(parts[0]);
-            final m = int.parse(parts[1]);
-            final endDt = DateTime(today.year, today.month, today.day, h, m);
-            if (endDt.isBefore(now)) {
-              cursor = cursor.add(const Duration(days: 7));
-            }
-          }
-        } catch (e) {
-          debugPrint('[EventService] Failed to parse today recurrence time: $e');
-        }
-      }
     }
 
     for (var i = 0; i < weeksAhead; i++) {
@@ -396,7 +400,6 @@ class EventService {
       cursor = cursor.add(const Duration(days: 7));
     }
 
-    // Filter out dates that already have events
     final datesToCreate = targetDates.where((d) {
       final dateStr = d.toIso8601String().split('T').first;
       return !existingDates.contains(dateStr);
@@ -404,52 +407,17 @@ class EventService {
 
     if (datesToCreate.isEmpty) return 0;
 
-    // Batch insert
-    final dayNames = [
-      'Sunday', 'Monday', 'Tuesday', 'Wednesday',
-      'Thursday', 'Friday', 'Saturday',
-    ];
-
+    final userId = _client.auth.currentUser?.id;
     final inserts = datesToCreate.map((date) {
-      final monthNames = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-      ];
-      final title =
-          '$projectName — ${dayNames[dayOfWeek]}, ${monthNames[date.month - 1]} ${date.day}';
-
-      // Check if end time / time on this date is in the past
-      final timeToParse = endTime ?? time;
-      bool isPast = false;
-      if (timeToParse != null && timeToParse.isNotEmpty) {
-        try {
-          final parts = timeToParse.split(':');
-          if (parts.length >= 2) {
-            final h = int.parse(parts[0]);
-            final m = int.parse(parts[1]);
-            final endDt = DateTime(date.year, date.month, date.day, h, m);
-            if (endDt.isBefore(now)) isPast = true;
-          }
-        } catch (e) {
-          debugPrint('[EventService] Failed to parse recurrence time: $e');
-        }
-      } else {
-        final endDt = DateTime(date.year, date.month, date.day, 23, 59, 59);
-        if (endDt.isBefore(now)) isPast = true;
-      }
-
       return {
         'project_id': projectId,
-        'title': title,
         'event_date': date.toIso8601String().split('T').first,
-        'event_time': time,
-        'event_end_time': endTime,
-        'location': location,
-        'status': isPast ? 'completed' : 'upcoming',
+        'beneficiary_count': 0,
+        'created_by': userId,
       };
     }).toList();
 
-    await _client.from(AppConstants.eventsTable).insert(inserts);
+    await _client.from(AppConstants.eventTable).insert(inserts);
     return datesToCreate.length;
   }
 }
@@ -462,46 +430,50 @@ final eventServiceProvider = Provider<EventService>((ref) {
 
 final eventDetailProvider =
     FutureProvider.family<Event?, String>((ref, eventId) async {
-  return ref.watch(eventServiceProvider).getEventById(eventId);
+  final isAdmin = await ref.watch(isAdminProvider.future);
+  return ref.watch(eventServiceProvider).getEventById(eventId, isAdmin: isAdmin);
 });
 
-final upcomingEventsProvider =
-    FutureProvider<List<Event>>((ref) async {
-  return ref.watch(eventServiceProvider).getUpcomingEvents();
+final upcomingEventsProvider = FutureProvider<List<Event>>((ref) async {
+  final isAdmin = await ref.watch(isAdminProvider.future);
+  return ref.watch(eventServiceProvider).getUpcomingEvents(isAdmin: isAdmin);
 });
 
 final eventVolunteersProvider =
     FutureProvider.family<List<EventVolunteer>, String>((ref, eventId) async {
+  final isAdmin = await ref.watch(isAdminProvider.future);
+  if (!isAdmin) return [];
   return ref.watch(eventServiceProvider).getEventVolunteers(eventId);
 });
 
 final eventDonationsProvider =
     FutureProvider.family<List<Donation>, String>((ref, eventId) async {
+  final isAdmin = await ref.watch(isAdminProvider.future);
+  if (!isAdmin) return [];
   return ref.watch(eventServiceProvider).getEventDonations(eventId);
 });
 
 final eventExpensesProvider =
     FutureProvider.family<List<EventExpense>, String>((ref, eventId) async {
+  final isAdmin = await ref.watch(isAdminProvider.future);
+  if (!isAdmin) return [];
   return ref.watch(eventServiceProvider).getEventExpenses(eventId);
 });
 
-final eventCountProvider = FutureProvider<int>((ref) async {
-  return ref.watch(eventServiceProvider).getEventCount();
-});
-
-final thisMonthEventCountProvider = FutureProvider<int>((ref) async {
-  return ref.watch(eventServiceProvider).getThisMonthEventCount();
+final eventSheetsProvider =
+    FutureProvider.family<List<EventSheet>, String>((ref, eventId) async {
+  final isAdmin = await ref.watch(isAdminProvider.future);
+  if (!isAdmin) return [];
+  return ref.watch(eventServiceProvider).getEventSheets(eventId);
 });
 
 class EventListParams {
   final String? projectId;
-  final EventStatus? statusFilter;
   final DateTime? fromDate;
   final DateTime? toDate;
 
   const EventListParams({
     this.projectId,
-    this.statusFilter,
     this.fromDate,
     this.toDate,
   });
@@ -512,21 +484,20 @@ class EventListParams {
       other is EventListParams &&
           runtimeType == other.runtimeType &&
           projectId == other.projectId &&
-          statusFilter == other.statusFilter &&
           fromDate == other.fromDate &&
           toDate == other.toDate;
 
   @override
-  int get hashCode =>
-      Object.hash(projectId, statusFilter, fromDate, toDate);
+  int get hashCode => Object.hash(projectId, fromDate, toDate);
 }
 
 final eventListProvider =
     FutureProvider.family<List<Event>, EventListParams>((ref, params) async {
+  final isAdmin = await ref.watch(isAdminProvider.future);
   return ref.watch(eventServiceProvider).getEvents(
         projectId: params.projectId,
-        statusFilter: params.statusFilter,
         fromDate: params.fromDate,
         toDate: params.toDate,
+        isAdmin: isAdmin,
       );
 });
