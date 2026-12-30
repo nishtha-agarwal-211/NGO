@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 import 'enums.dart';
 
 /// Event model — maps to `public.event` (admin) or `get_viewer_events()` (viewer) in Supabase (PRD v2.0).
@@ -6,6 +8,7 @@ class Event {
   final String projectId;
   final String? name;
   final DateTime eventDate;
+  final DateTime? endDate;
   final String? location;
   final int beneficiaryCount;
   final String? notes;
@@ -26,6 +29,7 @@ class Event {
     required this.projectId,
     this.name,
     required this.eventDate,
+    this.endDate,
     this.location,
     this.beneficiaryCount = 0,
     this.notes,
@@ -60,6 +64,9 @@ class Event {
       projectId: json['project_id'] as String,
       name: json['name'] as String?,
       eventDate: DateTime.parse(json['event_date'] as String),
+      endDate: json['end_date'] != null
+          ? DateTime.parse(json['end_date'] as String)
+          : null,
       location: json['location'] as String?,
       beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
       notes: json['notes'] as String?,
@@ -105,6 +112,9 @@ class Event {
   /// Parses a row from `get_viewer_events()` RPC (F03 viewer projection).
   factory Event.fromViewerJson(Map<String, dynamic> json) {
     final parsedDate = DateTime.parse(json['event_date'] as String);
+    final parsedEndDate = json['end_date'] != null
+        ? DateTime.parse(json['end_date'] as String)
+        : null;
     final rawDonors = json['public_donor_names'];
     final publicDonors = rawDonors is List
         ? rawDonors
@@ -122,6 +132,7 @@ class Event {
           : null,
       name: json['name'] as String?,
       eventDate: parsedDate,
+      endDate: parsedEndDate,
       location: json['location'] as String?,
       beneficiaryCount: json['beneficiary_count'] as int? ?? 0,
       publicDonorNames: publicDonors,
@@ -135,6 +146,7 @@ class Event {
       'project_id': projectId,
       'name': name,
       'event_date': eventDate.toIso8601String().split('T').first,
+      'end_date': endDate?.toIso8601String().split('T').first,
       'location': location,
       'beneficiary_count': beneficiaryCount,
       'notes': notes,
@@ -146,6 +158,8 @@ class Event {
     String? projectId,
     String? name,
     DateTime? eventDate,
+    DateTime? endDate,
+    bool clearEndDate = false,
     String? location,
     int? beneficiaryCount,
     String? notes,
@@ -164,6 +178,7 @@ class Event {
       projectId: projectId ?? this.projectId,
       name: name ?? this.name,
       eventDate: eventDate ?? this.eventDate,
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
       location: location ?? this.location,
       beneficiaryCount: beneficiaryCount ?? this.beneficiaryCount,
       notes: notes ?? this.notes,
@@ -179,15 +194,40 @@ class Event {
     );
   }
 
+  static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  /// True when the event takes place on a single day (`endDate` is null or same day).
+  bool get isOneDay {
+    if (endDate == null) return true;
+    return _dateOnly(endDate!) == _dateOnly(eventDate);
+  }
+
+  /// Inclusive end date (falls back to [eventDate] for one-day events).
+  DateTime get effectiveEndDate {
+    final start = _dateOnly(eventDate);
+    if (endDate == null) return start;
+    final end = _dateOnly(endDate!);
+    return end.isAfter(start) ? end : start;
+  }
+
+  /// Formats [eventDate] or `start – end` using [format].
+  String formatDateRange(DateFormat format) {
+    if (isOneDay) return format.format(eventDate);
+    return '${format.format(eventDate)} – ${format.format(effectiveEndDate)}';
+  }
+
   /// Display title — uses event name if set, otherwise project name + date.
   String get displayTitle {
     final trimmedName = name?.trim();
     if (trimmedName != null && trimmedName.isNotEmpty) {
       return trimmedName;
     }
+    final dateLabel = isOneDay
+        ? _formatDate(eventDate)
+        : '${_formatDate(eventDate)} – ${_formatDate(effectiveEndDate)}';
     return projectName != null && projectName!.isNotEmpty
-        ? '$projectName — ${_formatDate(eventDate)}'
-        : 'Event on ${_formatDate(eventDate)}';
+        ? '$projectName — $dateLabel'
+        : 'Event on $dateLabel';
   }
 
   String _formatDate(DateTime date) {
@@ -205,8 +245,7 @@ class Event {
   }
 
   bool get isPast {
-    final d = DateTime(eventDate.year, eventDate.month, eventDate.day);
-    return d.isBefore(todayIst);
+    return effectiveEndDate.isBefore(todayIst);
   }
 
   EventStatus get effectiveStatus {

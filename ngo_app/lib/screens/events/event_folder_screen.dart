@@ -612,7 +612,7 @@ class _DateFolderTile extends StatelessWidget {
                     Text(
                       hasEventName
                           ? event.name!.trim()
-                          : dateFormat.format(event.eventDate),
+                          : event.formatDateRange(dateFormat),
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -622,7 +622,7 @@ class _DateFolderTile extends StatelessWidget {
                     if (hasEventName) ...[
                       const SizedBox(height: 2),
                       Text(
-                        dateFormat.format(event.eventDate),
+                        event.formatDateRange(dateFormat),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                               color: AppTheme.dynamicTextSecondary(context),
                             ),

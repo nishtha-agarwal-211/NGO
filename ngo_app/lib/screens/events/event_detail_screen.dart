@@ -171,7 +171,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
                                 BorderRadius.circular(AppTheme.radiusMedium),
                           ),
                           child: Text(
-                            _dateFormat.format(widget.event.eventDate),
+                            widget.event.formatDateRange(_dateFormat),
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -410,8 +410,8 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
             ),
           _infoRow(
             Icons.calendar_today_outlined,
-            'Date',
-            _dateFormat.format(widget.event.eventDate),
+            widget.event.isOneDay ? 'Date' : 'Dates',
+            widget.event.formatDateRange(_dateFormat),
           ),
           if (widget.event.location != null &&
               widget.event.location!.isNotEmpty)

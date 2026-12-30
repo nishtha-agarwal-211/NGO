@@ -589,21 +589,23 @@ class _EventCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: daysUntil == 0
+                    color: daysUntil <= 0
                         ? AppTheme.secondaryColor.withValues(alpha: 0.15)
                         : primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                   ),
                   child: Text(
-                    daysUntil == 0
-                        ? 'Today'
-                        : daysUntil == 1
-                            ? 'Tomorrow'
-                            : dateFormat.format(event.eventDate),
+                    daysUntil < 0
+                        ? 'Ongoing'
+                        : daysUntil == 0
+                            ? 'Today'
+                            : daysUntil == 1
+                                ? 'Tomorrow'
+                                : event.formatDateRange(dateFormat),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: daysUntil == 0
+                      color: daysUntil <= 0
                           ? (Theme.of(context).brightness == Brightness.dark
                               ? AppTheme.darkSecondary
                               : AppTheme.secondaryDark)

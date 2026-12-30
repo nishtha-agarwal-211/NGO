@@ -33,7 +33,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
   final _notesController = TextEditingController();
 
   String? _selectedProjectId;
+  bool _isOneDay = true;
   DateTime _eventDate = Event.todayIst;
+  DateTime _endDate = Event.todayIst;
 
   bool _isSaving = false;
   bool _isLoaded = false;
@@ -63,7 +65,9 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         event.beneficiaryCount > 0 ? event.beneficiaryCount.toString() : '';
     _notesController.text = event.notes ?? '';
     _selectedProjectId = event.projectId;
+    _isOneDay = event.isOneDay;
     _eventDate = event.eventDate;
+    _endDate = event.endDate ?? event.eventDate;
   }
 
   @override
@@ -191,23 +195,49 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
             ),
             const SizedBox(height: 16),
 
-            // ─── Date ──────────────────────────────────────────
-            InkWell(
-              onTap: _pickEventDate,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Event Date *',
-                  prefixIcon: Icon(Icons.calendar_today),
+            // ─── One Day Event? & Date(s) ──────────────────────
+            _buildSectionHeader('One Day Event?'),
+            const SizedBox(height: 8),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Yes'),
+                  icon: Icon(Icons.today_outlined),
                 ),
-                child: Text(
-                  DateFormat('EEE, MMM d, yyyy').format(_eventDate),
-                  style: GoogleFonts.inter(
-                    color: AppTheme.dynamicTextPrimary(context),
-                  ),
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('No'),
+                  icon: Icon(Icons.date_range_outlined),
                 ),
-              ),
+              ],
+              selected: {_isOneDay},
+              onSelectionChanged: (selection) {
+                final oneDay = selection.first;
+                setState(() {
+                  _isOneDay = oneDay;
+                  if (!oneDay && _endDate.isBefore(_eventDate)) {
+                    _endDate = _eventDate;
+                  }
+                });
+              },
             ),
+            const SizedBox(height: 16),
+
+            // ─── Date / Start Date ─────────────────────────────
+            _buildDatePickerField(
+              label: _isOneDay ? 'Event Date *' : 'Start Date *',
+              date: _eventDate,
+              onTap: _pickEventDate,
+            ),
+            if (!_isOneDay) ...[
+              const SizedBox(height: 16),
+              _buildDatePickerField(
+                label: 'End Date *',
+                date: _endDate,
+                onTap: _pickEndDate,
+              ),
+            ],
             const SizedBox(height: 16),
 
             // ─── Location ──────────────────────────────────────
@@ -317,6 +347,29 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     );
   }
 
+  Widget _buildDatePickerField({
+    required String label,
+    required DateTime date,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: const Icon(Icons.calendar_today),
+        ),
+        child: Text(
+          DateFormat('EEE, MMM d, yyyy').format(date),
+          style: GoogleFonts.inter(
+            color: AppTheme.dynamicTextPrimary(context),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickEventDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -325,7 +378,25 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       lastDate: DateTime(2035),
     );
     if (picked != null) {
-      setState(() => _eventDate = picked);
+      setState(() {
+        _eventDate = picked;
+        if (_endDate.isBefore(picked)) {
+          _endDate = picked;
+        }
+      });
+    }
+  }
+
+  Future<void> _pickEndDate() async {
+    final initial = _endDate.isBefore(_eventDate) ? _eventDate : _endDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: _eventDate,
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      setState(() => _endDate = picked);
     }
   }
 
@@ -333,6 +404,10 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedProjectId == null || _selectedProjectId!.isEmpty) {
       setState(() => _saveError = 'Please select a project');
+      return;
+    }
+    if (!_isOneDay && _endDate.isBefore(_eventDate)) {
+      setState(() => _saveError = 'End date cannot be before start date');
       return;
     }
 
@@ -354,6 +429,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
             ? null
             : _nameController.text.trim(),
         eventDate: _eventDate,
+        endDate: _isOneDay ? null : _endDate,
         location: _locationController.text.trim().isEmpty
             ? null
             : _locationController.text.trim(),

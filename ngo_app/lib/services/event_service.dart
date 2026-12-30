@@ -37,7 +37,8 @@ class EventService {
       }
       if (fromDate != null) {
         final from = DateTime(fromDate.year, fromDate.month, fromDate.day);
-        events = events.where((e) => !e.eventDate.isBefore(from)).toList();
+        events =
+            events.where((e) => !e.effectiveEndDate.isBefore(from)).toList();
       }
       if (toDate != null) {
         final to = DateTime(toDate.year, toDate.month, toDate.day);
@@ -55,7 +56,10 @@ class EventService {
       query = query.eq('project_id', projectId);
     }
     if (fromDate != null) {
-      query = query.gte('event_date', fromDate.toIso8601String().split('T').first);
+      final fromStr = fromDate.toIso8601String().split('T').first;
+      query = query.or(
+        'end_date.gte.$fromStr,and(end_date.is.null,event_date.gte.$fromStr)',
+      );
     }
     if (toDate != null) {
       query = query.lte('event_date', toDate.toIso8601String().split('T').first);
@@ -146,7 +150,9 @@ class EventService {
         .from(AppConstants.eventTable)
         .select(
             '*, project!inner(name, status), donation(show_donor_publicly, deleted_at, donor(name, deleted_at))')
-        .gte('event_date', todayIstStr)
+        .or(
+          'end_date.gte.$todayIstStr,and(end_date.is.null,event_date.gte.$todayIstStr)',
+        )
         .neq('project.status', 'completed')
         .isFilter('deleted_at', null)
         .isFilter('project.deleted_at', null)
@@ -170,14 +176,24 @@ class EventService {
       isAdmin: isAdmin,
     );
 
+    final rangeStart = DateTime(firstDay.year, firstDay.month, firstDay.day);
+    final rangeEnd = DateTime(lastDay.year, lastDay.month, lastDay.day);
     final map = <DateTime, List<Event>>{};
+
     for (final event in events) {
-      final dateKey = DateTime(
+      final eventStart = DateTime(
         event.eventDate.year,
         event.eventDate.month,
         event.eventDate.day,
       );
-      map.putIfAbsent(dateKey, () => []).add(event);
+      final eventEnd = event.effectiveEndDate;
+      var cursor = eventStart.isBefore(rangeStart) ? rangeStart : eventStart;
+      final limitDay = eventEnd.isAfter(rangeEnd) ? rangeEnd : eventEnd;
+
+      while (!cursor.isAfter(limitDay)) {
+        map.putIfAbsent(cursor, () => []).add(event);
+        cursor = cursor.add(const Duration(days: 1));
+      }
     }
     return map;
   }

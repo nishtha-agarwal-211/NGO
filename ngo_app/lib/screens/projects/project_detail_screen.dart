@@ -437,7 +437,7 @@ class _ProjectDetailBody extends StatelessWidget {
                             Text(
                               hasName
                                   ? event.name!.trim()
-                                  : dateFormat.format(event.eventDate),
+                                  : event.formatDateRange(dateFormat),
                               style: GoogleFonts.inter(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14,
@@ -445,7 +445,7 @@ class _ProjectDetailBody extends StatelessWidget {
                             ),
                             if (hasName)
                               Text(
-                                dateFormat.format(event.eventDate),
+                                event.formatDateRange(dateFormat),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             if (event.location != null &&

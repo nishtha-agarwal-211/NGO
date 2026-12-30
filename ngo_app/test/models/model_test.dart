@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:ngo_app/models/donation.dart';
 import 'package:ngo_app/models/donor.dart';
 import 'package:ngo_app/models/enums.dart';
@@ -305,6 +306,37 @@ void main() {
       expect(completedProjectEvent.isUpcoming, isFalse);
       expect(ProjectType.fromString('upcoming'), ProjectType.upcoming);
       expect(ProjectType.upcoming.displayName, 'Upcoming');
+    });
+
+    test('Event supports one-day and multi-day date ranges', () {
+      final fmt = DateFormat('MMM d, yyyy');
+      final oneDay = Event.fromJson({
+        'id': 'e10',
+        'project_id': 'p1',
+        'event_date': '2026-12-30',
+        'created_at': '2026-12-30T00:00:00Z',
+        'updated_at': '2026-12-30T00:00:00Z',
+      });
+      expect(oneDay.isOneDay, isTrue);
+      expect(oneDay.endDate, isNull);
+      expect(oneDay.effectiveEndDate, DateTime(2026, 12, 30));
+      expect(oneDay.formatDateRange(fmt), 'Dec 30, 2026');
+      expect(oneDay.toJson()['end_date'], isNull);
+
+      final multiDay = Event.fromViewerJson({
+        'id': 'e11',
+        'project_id': 'p1',
+        'project_name': 'Winter Camp',
+        'event_date': '2026-01-01',
+        'end_date': '2099-01-05',
+      });
+      expect(multiDay.isOneDay, isFalse);
+      expect(multiDay.effectiveEndDate, DateTime(2099, 1, 5));
+      expect(multiDay.formatDateRange(fmt), 'Jan 1, 2026 – Jan 5, 2099');
+      expect(multiDay.displayTitle, 'Winter Camp — Jan 1, 2026 – Jan 5, 2099');
+      expect(multiDay.isPast, isFalse);
+      expect(multiDay.isUpcoming, isTrue);
+      expect(multiDay.toJson()['end_date'], '2099-01-05');
     });
 
     test('EventVolunteer, EventExpense, and EventSheet map PRD v2.0 columns', () {
