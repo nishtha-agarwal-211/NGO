@@ -1,0 +1,55 @@
+# Decision log
+
+## D01 — Adopt Flutter & Dart (Android & web first; iOS later) with Riverpod 3 & GoRouter
+- Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
+- Status: accepted
+- Context: The NGO needs Android and web access in v1.0, with iOS planned later, and a maintainable state/routing foundation.
+- Alternatives: Native Android (Kotlin), React Native, Flutter with Riverpod 2.x.
+- Choice and reason: **Flutter & Dart** with **Riverpod 3** and **GoRouter**. One codebase serves Android, web, and future iOS with light/dark themes.
+- Consequences: `ngo_app/` (currently on Riverpod 2.x) will be upgraded/replaced to use Riverpod 3 APIs and GoRouter auth guards across all routes.
+- Revisit when: Platform-specific native requirements cannot be handled via Flutter plugins.
+
+## D02 — Use Supabase (PostgreSQL, Auth, RLS, Edge Functions) for backend
+- Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
+- Status: accepted
+- Context: Relational NGO data requires strict row-level security, unique constraints, numeric accounting, and server-side checks for media URLs.
+- Alternatives: Custom backend + VPS, Firebase Firestore.
+- Choice and reason: **Supabase** (PostgreSQL, Auth with email/password & Google, RLS, SQL functions, Edge Functions). Starts on the free tier while supporting strict DB-level access control.
+- Consequences: Supabase Free pauses inactive projects and lacks automatic backups, so weekly manual DB exports + restore tests are required (or upgrade to Pro if needed).
+- Revisit when: Project pausing, backup needs, or usage limits require upgrading to Supabase Pro.
+
+## D03 — Use Cloudflare R2 for private media storage via Edge Function temporary links
+- Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
+- Status: accepted (supersedes Supabase Object Storage)
+- Context: Event photos, 720p videos (up to 60s / 25 MB), thumbnails, and press clippings need private, cost-effective object storage without exposing storage credentials in the client.
+- Alternatives: Supabase Storage (1 GB free limit), public S3 bucket.
+- Choice and reason: **Cloudflare R2** with private access. The app compresses media client-side (`flutter_image_compress` ~1600 px; video package TBD), a Supabase Edge Function verifies the user and issues a temporary upload/read URL, and PostgreSQL stores the file path.
+- Consequences: R2 secret keys never enter the app; requires an Edge Function for presigned URLs and a payment card on file to activate R2 (confirmed; expected worst-case volume of up to 100 photos + 4 videos/month stays within the free tier for 8–9+ months).
+- Revisit when: Monthly media volume or R2 billing terms change.
+
+## D04 — Online-only v1.0 (no offline sync)
+- Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
+- Status: accepted (supersedes offline-first / Workmanager background sync)
+- Context: Offline-first conflict resolution and background sync add significant complexity for v1.0.
+- Alternatives: Local SQLite + Workmanager offline queue.
+- Choice and reason: **Online-only** in v1.0; saving and uploading require an internet connection, with form-preserving **Retry** on save failure and clean retry on media upload failure.
+- Consequences: Simpler v1.0 delivery; `workmanager` / offline-sync assumptions in the earlier codebase will be removed when updating `ngo_app/`.
+- Revisit when: Field sites consistently lack connectivity and offline queuing becomes essential.
+
+## D05 — Mandatory sign-in for all routes; Admin and Viewer roles enforced in DB
+- Date and owner: 2026-12-29 (PRD v2.0), Product & Engineering
+- Status: accepted (supersedes public unauthenticated press archive)
+- Context: All NGO data—including the press archive, active member basics, event summaries, and media—should only be accessible to signed-in users, while protecting sensitive donor, contact, and financial data.
+- Alternatives: Public unauthenticated press archive, UI-only role hiding.
+- Choice and reason: Mandatory sign-in (email/password or Google). New accounts default to `viewer`; only approved accounts become `admin`. Donor/donation/expense tables are admin-only via RLS; `member` and `event` viewer access goes through DB views/functions returning only permitted columns; `profile` and admin-linked `member` edits (`F07`) are enforced by DB rules.
+- Consequences: Search engines cannot index the press archive and unauthenticated users see only the sign-in screen.
+- Revisit when: Coordinator/volunteer roles or public shareable news links are introduced in v2.0.
+
+## D06 — Single-NGO scope (no `org_id` column)
+- Date and owner: 2026-12-30, Product & Engineering
+- Status: accepted
+- Context: PRD v2.0 Section 10 asked whether the app will ever serve more than one NGO, which would require adding `org_id` before building the database tables.
+- Alternatives: Multi-tenant schema with `org_id` across all tables.
+- Choice and reason: **Single-NGO scope** without `org_id`. The app is built exclusively for one NGO, keeping tables, RLS policies, and viewer views/functions simpler.
+- Consequences: Database migrations in Step 1 will not include `org_id` or multi-tenant partitioning.
+- Revisit when: There is a concrete requirement to onboard additional NGOs.
