@@ -7,6 +7,7 @@ class Member {
   final String mobile;
   final String? email;
   final String? photo;
+  final String? resolvedPhotoUrl;
   final DateTime? dateOfBirth;
   final DateTime? weddingAnniversary;
   final MemberRole role;
@@ -23,6 +24,7 @@ class Member {
     required this.mobile,
     this.email,
     this.photo,
+    this.resolvedPhotoUrl,
     this.dateOfBirth,
     this.weddingAnniversary,
     this.role = MemberRole.member,
@@ -34,8 +36,10 @@ class Member {
     this.deletedAt,
   });
 
-  /// Convenience alias for UI widgets.
-  String? get photoUrl => photo;
+  /// Displayable photo URL (presigned R2 URL or legacy HTTP URL).
+  String? get photoUrl =>
+      resolvedPhotoUrl ??
+      (photo != null && photo!.startsWith('http') ? photo : null);
 
   factory Member.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now();
@@ -91,6 +95,7 @@ class Member {
     String? mobile,
     String? email,
     String? photo,
+    String? resolvedPhotoUrl,
     DateTime? dateOfBirth,
     DateTime? weddingAnniversary,
     MemberRole? role,
@@ -107,6 +112,7 @@ class Member {
       mobile: mobile ?? this.mobile,
       email: email ?? this.email,
       photo: photo ?? this.photo,
+      resolvedPhotoUrl: resolvedPhotoUrl ?? this.resolvedPhotoUrl,
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       weddingAnniversary: weddingAnniversary ?? this.weddingAnniversary,
       role: role ?? this.role,

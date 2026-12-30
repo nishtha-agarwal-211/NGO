@@ -67,7 +67,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     _dateOfBirth = member.dateOfBirth;
     _weddingAnniversary = member.weddingAnniversary;
     _isActive = member.isActive;
-    _existingPhotoUrl = member.photo;
+    _existingPhotoUrl = member.photoUrl;
   }
 
   @override
@@ -614,6 +614,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                       alignment: WrapAlignment.center,
                       children: List.generate(12, (index) {
                         final isSelected = selectedMonth == index + 1;
+                        final isDark = Theme.of(context).brightness == Brightness.dark;
                         return ChoiceChip(
                           label: SizedBox(
                             width: 60,
@@ -621,14 +622,19 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                               child: Text(
                                 months[index].substring(0, 3),
                                 style: GoogleFonts.inter(
-                                  color: isSelected ? Colors.white : AppTheme.textPrimary,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppTheme.dynamicTextPrimary(context),
                                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                                 ),
                               ),
                             ),
                           ),
                           selected: isSelected,
-                          selectedColor: AppTheme.primaryColor,
+                          selectedColor: isDark
+                              ? AppTheme.primaryLight
+                              : AppTheme.primaryColor,
+                          checkmarkColor: Colors.white,
                           onSelected: (selected) {
                             if (selected) {
                               setStateDialog(() => selectedMonth = index + 1);
@@ -695,7 +701,10 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                 ),
                 Text(
                   _isActive ? 'Member is active' : 'Member is inactive',
-                  style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppTheme.dynamicTextSecondary(context),
+                  ),
                 ),
               ],
             ),
@@ -735,11 +744,11 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
         return;
       }
 
-      String? photoUrl = _existingPhotoUrl;
+      String? photoPath = existing?.photo;
 
-      // Upload photo if selected
-      if (_selectedPhoto != null && existing != null) {
-        photoUrl = await service.uploadProfilePhoto(
+      // Upload photo if editing an existing member
+      if (_selectedPhoto != null && widget.isEditing && existing != null) {
+        photoPath = await service.uploadProfilePhoto(
           existing.id,
           _selectedPhoto!,
         );
@@ -751,7 +760,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
         name: _nameController.text.trim(),
         mobile: _mobileController.text.trim(),
         email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
-        photo: photoUrl,
+        photo: photoPath,
         role: _role,
         joinDate: _joinDate,
         dateOfBirth: _dateOfBirth,
@@ -763,24 +772,24 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
       );
 
       if (widget.isEditing) {
-        final updated = await service.updateMember(member);
-        // Upload photo for updated member
-        if (_selectedPhoto != null) {
-          final newPhotoUrl = await service.uploadProfilePhoto(
-            updated.id,
-            _selectedPhoto!,
-          );
-          await service.updateMember(updated.copyWith(photo: newPhotoUrl));
-        }
+        await service.updateMember(member);
       } else {
         final created = await service.createMember(member);
         // Upload photo for newly created member
         if (_selectedPhoto != null) {
-          final newPhotoUrl = await service.uploadProfilePhoto(
-            created.id,
-            _selectedPhoto!,
-          );
-          await service.updateMember(created.copyWith(photo: newPhotoUrl));
+          try {
+            final newPhotoPath = await service.uploadProfilePhoto(
+              created.id,
+              _selectedPhoto!,
+            );
+            await service.updateMember(created.copyWith(photo: newPhotoPath));
+          } catch (_) {
+            // Roll back the created member so retrying does not hit duplicate mobile.
+            try {
+              await service.deleteMember(created.id);
+            } catch (_) {}
+            rethrow;
+          }
         }
       }
 

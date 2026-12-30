@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,9 +14,13 @@ import 'auth_service.dart';
 
 /// Service for member CRUD operations and viewer-safe projections via Supabase.
 class MemberService {
-  final SupabaseClient _client;
+  static const String _r2FunctionName = 'r2-media';
 
-  MemberService(this._client);
+  final SupabaseClient _client;
+  final http.Client _httpClient;
+
+  MemberService(this._client, {http.Client? httpClient})
+      : _httpClient = httpClient ?? http.Client();
 
   /// Fetch members ordered by name.
   ///
@@ -47,7 +53,7 @@ class MemberService {
             .toList();
       }
 
-      return members;
+      return _resolveMemberPhotos(members);
     }
 
     var query = _client
@@ -71,16 +77,17 @@ class MemberService {
 
     final orderedQuery = query.order('name', ascending: true);
 
+    final List<dynamic> response;
     if (limit != null && offset != null) {
-      final response = await orderedQuery.range(offset, offset + limit - 1);
-      return (response as List).map((json) => Member.fromJson(json)).toList();
+      response = await orderedQuery.range(offset, offset + limit - 1);
     } else if (limit != null) {
-      final response = await orderedQuery.limit(limit);
-      return (response as List).map((json) => Member.fromJson(json)).toList();
+      response = await orderedQuery.limit(limit);
+    } else {
+      response = await orderedQuery;
     }
 
-    final response = await orderedQuery;
-    return (response as List).map((json) => Member.fromJson(json)).toList();
+    final members = response.map((json) => Member.fromJson(json)).toList();
+    return _resolveMemberPhotos(members);
   }
 
   /// Fetch a single member by ID (admin or linked self).
@@ -93,7 +100,8 @@ class MemberService {
         .maybeSingle();
 
     if (response == null) return null;
-    return Member.fromJson(response);
+    final resolved = await _resolveMemberPhotos([Member.fromJson(response)]);
+    return resolved.first;
   }
 
   /// Create a new member (admin-only).
@@ -142,9 +150,10 @@ class MemberService {
       params: {'within_days': withinDays},
     );
 
-    return (response as List)
+    final members = (response as List)
         .map((json) => Member.fromJson(Map<String, dynamic>.from(json as Map)))
         .toList();
+    return _resolveMemberPhotos(members);
   }
 
   /// Get active members with upcoming wedding anniversaries within [withinDays] (India time, admin-only).
@@ -154,30 +163,85 @@ class MemberService {
       params: {'within_days': withinDays},
     );
 
-    return (response as List)
+    final members = (response as List)
         .map((json) => Member.fromJson(Map<String, dynamic>.from(json as Map)))
         .toList();
+    return _resolveMemberPhotos(members);
   }
 
-  /// Upload a member profile photo and return the URL (migrated to R2 in Step 5).
+  /// Upload a member profile photo to private Cloudflare R2 via `r2-media`
+  /// and return the stored R2 object path (`members/<id>/profile.jpg`).
   Future<String> uploadProfilePhoto(String memberId, XFile file) async {
+    await MediaUtils.validateImageFile(file);
     final storagePath = SupabaseConfig.memberPhotoPath(memberId);
     final bytes = await MediaUtils.compressAvatar(file);
 
-    await _client.storage
-        .from(SupabaseConfig.memberPhotosBucket)
-        .uploadBinary(
-          storagePath,
-          bytes,
-          fileOptions: const FileOptions(
-            contentType: 'image/jpeg',
-            upsert: true,
-          ),
-        );
+    final res = await _client.functions.invoke(
+      _r2FunctionName,
+      body: {
+        'action': 'upload_url',
+        'path': storagePath,
+        'contentType': 'image/jpeg',
+      },
+    );
+    final data = res.data;
+    if (data is! Map || data['uploadUrl'] is! String) {
+      throw Exception('Failed to obtain upload URL from server.');
+    }
 
-    return _client.storage
-        .from(SupabaseConfig.memberPhotosBucket)
-        .getPublicUrl(storagePath);
+    final uploadResponse = await _httpClient.put(
+      Uri.parse(data['uploadUrl'] as String),
+      headers: {'Content-Type': 'image/jpeg'},
+      body: bytes,
+    );
+    if (uploadResponse.statusCode < 200 || uploadResponse.statusCode >= 300) {
+      throw Exception(
+        'Cloudflare R2 upload failed (HTTP ${uploadResponse.statusCode}).',
+      );
+    }
+
+    return storagePath;
+  }
+
+  /// Resolve private R2 object paths on [members] to temporary presigned URLs.
+  Future<List<Member>> _resolveMemberPhotos(List<Member> members) async {
+    final r2Paths = <String>{};
+    for (final m in members) {
+      if (m.photo != null &&
+          m.photo!.isNotEmpty &&
+          !m.photo!.startsWith('http')) {
+        r2Paths.add(m.photo!);
+      }
+    }
+    if (r2Paths.isEmpty) return members;
+
+    try {
+      final urls = <String, String>{};
+      final pathList = r2Paths.toList();
+      for (var i = 0; i < pathList.length; i += 100) {
+        final chunk = pathList.sublist(i, (i + 100).clamp(0, pathList.length));
+        final res = await _client.functions.invoke(
+          _r2FunctionName,
+          body: {'action': 'read_urls', 'paths': chunk},
+        );
+        final data = res.data;
+        if (data is Map && data['urls'] is Map) {
+          for (final entry in (data['urls'] as Map).entries) {
+            if (entry.key is String && entry.value is String) {
+              urls[entry.key as String] = entry.value as String;
+            }
+          }
+        }
+      }
+
+      return members.map((m) {
+        if (m.photo == null || m.photo!.startsWith('http')) return m;
+        return m.copyWith(resolvedPhotoUrl: urls[m.photo!]);
+      }).toList();
+    } catch (e) {
+      debugPrint('[MemberService] Failed to resolve R2 member photos: $e');
+      return members;
+    }
   }
 
   /// Get active member count.
