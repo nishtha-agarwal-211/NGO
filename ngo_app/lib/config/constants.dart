@@ -52,7 +52,20 @@ class AppConstants {
   static const Duration syncInterval = Duration(minutes: 5);
   static const int maxRetryAttempts = 3;
 
-  // Supabase Table Names
+  // PRD v2.0 Supabase Table Names (singular)
+  static const String profileTable = 'profile';
+  static const String memberTable = 'member';
+  static const String donorTable = 'donor';
+  static const String donationTable = 'donation';
+  static const String projectTable = 'project';
+  static const String eventTable = 'event';
+  static const String eventSheetTable = 'event_sheet';
+  static const String eventVolunteerTable = 'event_volunteer';
+  static const String expenseTable = 'expense';
+  static const String mediaTable = 'media';
+  static const String newsItemTable = 'news_item';
+
+  // Legacy Table Names (to be removed as Steps 3–6 migrate each feature)
   static const String profilesTable = 'profiles';
   static const String membersTable = 'members';
   static const String donorsTable = 'donors';

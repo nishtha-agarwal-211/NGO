@@ -24,7 +24,7 @@ class NewsDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final newsAsync = ref.watch(newsDetailProvider(newsId));
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return newsAsync.when(
       data: (newsItem) {

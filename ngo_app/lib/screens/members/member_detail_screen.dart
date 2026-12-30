@@ -35,7 +35,7 @@ class MemberDetailScreen extends ConsumerWidget {
           }
           return _MemberDetailBody(
             member: member,
-            isAdmin: isAdminAsync.valueOrNull ?? false,
+            isAdmin: isAdminAsync.value ?? false,
             onDelete: () => _deleteMember(context, ref, member),
           );
         },

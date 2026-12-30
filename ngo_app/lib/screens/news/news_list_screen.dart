@@ -43,7 +43,7 @@ class _NewsListScreenState extends ConsumerState<NewsListScreen> {
   @override
   Widget build(BuildContext context) {
     final newsAsync = ref.watch(newsListProvider(_params));
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(

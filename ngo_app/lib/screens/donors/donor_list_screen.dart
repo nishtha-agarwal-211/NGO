@@ -71,7 +71,7 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
   @override
   Widget build(BuildContext context) {
     final donorListAsync = ref.watch(donorListProvider(_currentParams));
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -105,7 +105,7 @@ class _DonorListScreenState extends ConsumerState<DonorListScreen> {
             icon: const Icon(Icons.download_outlined),
             tooltip: 'Export CSV',
             onPressed: () async {
-              final donors = donorListAsync.valueOrNull ?? [];
+              final donors = donorListAsync.value ?? [];
               if (donors.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('No donors available to export')),

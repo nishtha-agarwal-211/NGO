@@ -2,6 +2,19 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-30 — Step 2: Auth, Riverpod 3, GoRouter, and F07 own-profile editing
+- Completed:
+  - Upgraded `ngo_app/pubspec.yaml` to Riverpod 3 (`flutter_riverpod: ^3.0.3`, `riverpod_annotation: ^3.0.3`, `riverpod_generator: ^3.0.3`, `freezed: ^3.2.3`, `build_runner: ^2.6.0`) and removed offline/background packages (`workmanager`, `connectivity_plus`, `flutter_local_notifications`) along with `main.dart` initialization and unused `background_worker.dart`, `notification_service.dart`, and `offline_banner.dart`.
+  - Added `AppRole` (`admin`, `viewer`) in `ngo_app/lib/models/enums.dart`, PRD v2.0 singular table constants in `ngo_app/lib/config/constants.dart`, and `UserProfile` / `LinkedMember` models in `ngo_app/lib/models/profile.dart` with `toSelfUpdateJson` payloads that omit restricted fields.
+  - Updated `ngo_app/lib/services/auth_service.dart` to query `public.profile` and linked `public.member`, support email/password + Google OAuth sign-in, `F07` own-profile and linked-member updates, and admin-only user-link/role management.
+  - Updated `ngo_app/lib/config/router.dart` (`evaluateAuthRedirect`) and `ngo_app/lib/screens/auth/login_screen.dart` to enforce mandatory sign-in across all routes (including `/news`) and restrict admin-only routes (`/donors`, add/edit forms), migrating `AsyncValue.valueOrNull` to Riverpod 3 `.value` across screens.
+  - Updated `ngo_app/lib/screens/profile/profile_screen.dart` with `F07` own-profile editing, linked-member personal-field editing (with form-preserving error/Retry), and an admin-only user-linking/role management sheet.
+- Evidence: `dart run build_runner build --delete-conflicting-outputs` succeeded, `flutter analyze` passed with 0 issues, and `flutter test` passed all 27 tests (including new unit tests in `ngo_app/test/auth_and_profile_test.dart`).
+- Still untested: Live end-to-end Supabase sign-up/sign-in, Google OAuth, and `F07` PostgreSQL trigger rejection against the live Supabase project (to be verified interactively / in Step 7).
+- Blocker: None.
+- Next action: Proceed to Step 3 of `docs/ROADMAP.md` (Members & celebrations `F01`, Donors & donations `F02`).
+- Related decisions: D01, D02, D04, D05
+
 ## 2026-12-30 — Replace Supabase migrations with PRD v2.0 schema
 - Completed: Replaced the legacy `supabase/migrations/` (`001`–`009`) and `supabase/storage_policies.sql` with clean PRD v2.0 versioned migrations:
   - `supabase/migrations/001_initial_schema.sql`: All 11 tables (`member`, `profile`, `donor`, `project`, `event`, `event_sheet`, `event_volunteer`, `donation`, `expense`, `media`, `news_item`) with UUIDs, `numeric` money columns, `created_at`/`updated_at`/`created_by`/`deleted_at`, and `donor.mobile` active uniqueness.

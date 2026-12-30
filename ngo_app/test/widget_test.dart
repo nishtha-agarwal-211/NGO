@@ -36,9 +36,7 @@ void main() {
         child: NgoApp(),
       ),
     );
-
-    // Fast-forward time to handle initial notification timer
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
 
     expect(find.byType(NgoApp), findsOneWidget);
   });

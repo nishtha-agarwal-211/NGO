@@ -16,16 +16,16 @@ dependencies:
   # Supabase
   supabase_flutter: ^2.9.0
 
-  # State Management
-  flutter_riverpod: ^2.6.1
-  riverpod_annotation: ^2.6.1
+  # State Management (Riverpod 3)
+  flutter_riverpod: ^3.0.0
+  riverpod_annotation: ^3.0.0
 
   # Navigation
   go_router: ^14.8.1
 
 
   # Data Classes & Serialization
-  freezed_annotation: ^2.4.4
+  freezed_annotation: ^3.0.0
   json_annotation: ^4.9.0
 
   # Image Handling
@@ -35,15 +35,6 @@ dependencies:
 
   # Video Playback
   video_player: ^2.9.2
-
-  # Network & Connectivity
-  connectivity_plus: ^6.1.1
-
-  # Background Tasks
-  workmanager: ^0.6.0
-
-  # Notifications
-  flutter_local_notifications: ^18.0.1
 
   # UI Components
   table_calendar: ^3.2.0
@@ -70,10 +61,10 @@ dev_dependencies:
   flutter_image_compress_web: ^0.1.5
 
   # Code Generation
-  build_runner: ^2.4.14
-  freezed: ^2.5.7
-  json_serializable: ^6.9.2
-  riverpod_generator: ^2.6.3
+  build_runner: ^2.5.4
+  freezed: ^3.0.0
+  json_serializable: ^6.9.5
+  riverpod_generator: ^3.0.0
 
 
 flutter:

@@ -147,7 +147,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
     final photosAsync = ref.watch(eventPhotosProvider(widget.eventId));
     final eventAsync = ref.watch(eventDetailProvider(widget.eventId));
     final isAdminAsync = ref.watch(isAdminProvider);
-    final allPhotos = photosAsync.valueOrNull ?? [];
+    final allPhotos = photosAsync.value ?? [];
 
     return Scaffold(
       appBar: _isSelectionMode
@@ -175,7 +175,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                     }
                   },
                 ),
-                if (isAdminAsync.valueOrNull == true && _selectedPhotoIds.isNotEmpty)
+                if (isAdminAsync.value == true && _selectedPhotoIds.isNotEmpty)
                   IconButton(
                     icon: const Icon(Icons.delete_outline, color: AppTheme.errorColor),
                     tooltip: 'Delete Selected',
@@ -199,7 +199,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
                       setState(() => _isSelectionMode = true);
                     },
                   ),
-                if (isAdminAsync.valueOrNull == true)
+                if (isAdminAsync.value == true)
                   PopupMenuButton<String>(
                     enabled: !_isUploading,
                     icon: const Icon(Icons.add_a_photo_outlined),
@@ -448,7 +448,7 @@ class _PhotoGalleryScreenState extends ConsumerState<PhotoGalleryScreen> {
   Future<void> _handleUploadOption(String option) async {
     if (_isUploading) return;
     final photoService = ref.read(photoServiceProvider);
-    final event = ref.read(eventDetailProvider(widget.eventId)).valueOrNull;
+    final event = ref.read(eventDetailProvider(widget.eventId)).value;
     if (event == null) return;
 
     try {
@@ -1017,7 +1017,7 @@ class _PhotoViewerScreenState extends ConsumerState<_PhotoViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       backgroundColor: Colors.black,

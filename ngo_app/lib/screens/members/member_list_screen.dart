@@ -74,7 +74,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   @override
   Widget build(BuildContext context) {
     final memberListAsync = ref.watch(memberListProvider(_currentParams));
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -108,7 +108,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
             icon: const Icon(Icons.download_outlined),
             tooltip: 'Export CSV',
             onPressed: () async {
-              final members = memberListAsync.valueOrNull ?? [];
+              final members = memberListAsync.value ?? [];
               if (members.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('No members available to export')),

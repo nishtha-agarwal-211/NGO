@@ -1,5 +1,29 @@
 // Enum types matching the Supabase database enums.
 
+/// Application access role matching PostgreSQL `public.app_role` ('admin' | 'viewer').
+enum AppRole {
+  admin,
+  viewer;
+
+  String get dbValue => name;
+
+  String get displayName {
+    switch (this) {
+      case AppRole.admin:
+        return 'Admin';
+      case AppRole.viewer:
+        return 'Viewer';
+    }
+  }
+
+  static AppRole fromString(String? value) {
+    return AppRole.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => AppRole.viewer,
+    );
+  }
+}
+
 enum MemberRole {
   admin,
   volunteer,

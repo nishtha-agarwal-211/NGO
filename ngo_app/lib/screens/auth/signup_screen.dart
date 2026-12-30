@@ -96,6 +96,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen>
       if (!mounted) return;
 
       if (response.session != null) {
+        ref.invalidate(userProfileProvider);
+        ref.invalidate(currentUserRoleProvider);
+        ref.invalidate(isAdminProvider);
         context.go(AppRoutes.dashboard);
       } else {
         setState(() {

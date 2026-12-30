@@ -26,7 +26,7 @@ class DonorDetailScreen extends ConsumerWidget {
     final donorAsync = ref.watch(donorDetailProvider(donorId));
     final donationsAsync = ref.watch(donorDonationsProvider(donorId));
     final totalAsync = ref.watch(donorTotalDonatedProvider(donorId));
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return Scaffold(
       body: donorAsync.when(
@@ -35,7 +35,7 @@ class DonorDetailScreen extends ConsumerWidget {
           return _DonorDetailBody(
             donor: donor,
             donationsAsync: donationsAsync,
-            totalDonated: totalAsync.valueOrNull ?? 0,
+            totalDonated: totalAsync.value ?? 0,
             isAdmin: isAdmin,
             onDelete: () => _deleteDonor(context, ref, donor),
           );

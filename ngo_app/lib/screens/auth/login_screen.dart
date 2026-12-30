@@ -409,8 +409,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               const SizedBox(height: AppTheme.spacingMD),
 
                               // Sign Up Link for first-time users
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
                                     'New here?',
@@ -430,25 +431,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 ],
                               ),
                             ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppTheme.spacingMD),
-
-                      // Browse News link (public access)
-                      TextButton.icon(
-                        onPressed: () => context.go('/news'),
-                        icon: const Icon(
-                          Icons.newspaper_outlined,
-                          color: Colors.white70,
-                          size: 18,
-                        ),
-                        label: Text(
-                          'Browse News & Media Coverage',
-                          style: GoogleFonts.inter(
-                            color: Colors.white70,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),

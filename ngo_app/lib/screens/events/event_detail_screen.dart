@@ -45,7 +45,7 @@ class EventDetailScreen extends ConsumerWidget {
         }
         return _EventDetailBody(
           event: event,
-          isAdmin: isAdminAsync.valueOrNull ?? false,
+          isAdmin: isAdminAsync.value ?? false,
         );
       },
       loading: () => const Scaffold(
@@ -327,7 +327,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
         _statChip(
           context,
           Icons.people,
-          volunteersAsync.valueOrNull?.length.toString() ?? '—',
+          volunteersAsync.value?.length.toString() ?? '—',
           'Volunteers',
           primary,
         ),
@@ -336,7 +336,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
           _statChip(
             context,
             Icons.volunteer_activism,
-            donationsAsync.valueOrNull?.length.toString() ?? '—',
+            donationsAsync.value?.length.toString() ?? '—',
             'Donations',
             AppTheme.secondaryColor,
           ),
@@ -344,7 +344,7 @@ class _EventDetailBodyState extends ConsumerState<_EventDetailBody> {
           _statChip(
             context,
             Icons.receipt_long,
-            expensesAsync.valueOrNull?.length.toString() ?? '—',
+            expensesAsync.value?.length.toString() ?? '—',
             'Expenses',
             AppTheme.secondaryColor,
           ),

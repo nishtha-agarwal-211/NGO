@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/constants.dart';
 import '../models/enums.dart';
-import '../models/member.dart';
+import '../models/profile.dart';
 
-/// Authentication service wrapping Supabase Auth.
+/// Authentication, role, and F07 profile service wrapping Supabase Auth & PostgreSQL.
 class AuthService {
   final SupabaseClient _client;
 
@@ -32,6 +33,7 @@ class AuthService {
   }
 
   /// Sign up a new user with email and password.
+  /// PostgreSQL `handle_new_user()` trigger creates `public.profile` with `role = 'viewer'`.
   Future<AuthResponse> signUp({
     required String email,
     required String password,
@@ -46,11 +48,29 @@ class AuthService {
       data['mobile'] = mobile.trim();
     }
 
-    return await _client.auth.signUp(
+    final response = await _client.auth.signUp(
       email: email,
       password: password,
       data: data.isNotEmpty ? data : null,
     );
+
+    // If sign-up immediately established a session and mobile was provided,
+    // persist mobile on the newly created profile row.
+    if (response.session != null &&
+        response.user != null &&
+        mobile != null &&
+        mobile.trim().isNotEmpty) {
+      try {
+        await _client
+            .from(AppConstants.profileTable)
+            .update({'mobile': mobile.trim()})
+            .eq('id', response.user!.id);
+      } catch (e) {
+        debugPrint('[AuthService] Could not save initial mobile on sign-up: $e');
+      }
+    }
+
+    return response;
   }
 
   /// Sign in with Google OAuth.
@@ -76,143 +96,249 @@ class AuthService {
     await _client.auth.signOut();
   }
 
-  /// Get the current user's role from the profiles table.
-  Future<MemberRole> getCurrentUserRole() async {
-    if (currentUser == null) return MemberRole.member;
+  /// Get the current user's role from `public.profile`.
+  /// Defaults to [AppRole.viewer] when unauthenticated or missing.
+  Future<AppRole> getCurrentUserRole() async {
+    final user = currentUser;
+    if (user == null) return AppRole.viewer;
 
     try {
       final response = await _client
-          .from('profiles')
+          .from(AppConstants.profileTable)
           .select('role')
-          .eq('id', currentUser!.id)
+          .eq('id', user.id)
+          .isFilter('deleted_at', null)
           .maybeSingle();
 
-      if (response == null) return MemberRole.member;
-      return MemberRole.fromString(response['role'] as String);
+      if (response == null) return AppRole.viewer;
+      return AppRole.fromString(response['role'] as String?);
     } catch (e) {
-      return MemberRole.member;
+      return AppRole.viewer;
     }
   }
 
   /// Check if current user is admin.
   Future<bool> isAdmin() async {
     final role = await getCurrentUserRole();
-    return role == MemberRole.admin;
+    return role == AppRole.admin;
   }
 
-  /// Get the member_id linked to the current user's profile.
-  Future<String?> getCurrentMemberId() async {
-    if (currentUser == null) return null;
-
-    try {
-      final response = await _client
-          .from('profiles')
-          .select('member_id')
-          .eq('id', currentUser!.id)
-          .maybeSingle();
-
-      return response?['member_id'] as String?;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /// Fetch complete user profile data including associated member details.
+  /// Fetch complete user profile data including `public.profile` and admin-linked `public.member`.
   Future<UserProfileData?> getCurrentUserProfileData() async {
     final user = currentUser;
     if (user == null) return null;
 
-    MemberRole role = MemberRole.member;
-    String? memberId;
-
+    UserProfile? profile;
     try {
       final profileRes = await _client
-          .from('profiles')
-          .select('role, member_id')
+          .from(AppConstants.profileTable)
+          .select()
           .eq('id', user.id)
+          .isFilter('deleted_at', null)
           .maybeSingle();
 
       if (profileRes != null) {
-        if (profileRes['role'] != null) {
-          role = MemberRole.fromString(profileRes['role'] as String);
-        }
-        memberId = profileRes['member_id'] as String?;
+        profile = UserProfile.fromJson(profileRes);
       }
     } catch (e) {
-      debugPrint('[AuthService] Error fetching user profile role: $e');
+      debugPrint('[AuthService] Error fetching user profile: $e');
     }
 
-    Member? member;
-    try {
-      if (memberId != null) {
+    LinkedMember? member;
+    final memberId = profile?.memberId;
+    if (memberId != null) {
+      try {
         final memberRes = await _client
-            .from('members')
+            .from(AppConstants.memberTable)
             .select()
             .eq('id', memberId)
+            .isFilter('deleted_at', null)
             .maybeSingle();
         if (memberRes != null) {
-          member = Member.fromJson(memberRes);
+          member = LinkedMember.fromJson(memberRes);
         }
+      } catch (e) {
+        debugPrint('[AuthService] Error fetching linked member record: $e');
       }
-
-      if (member == null && user.email != null && user.email!.isNotEmpty) {
-        // Sanitize values to prevent PostgREST filter-string breakage.
-        // Strips only characters that break .or() filter syntax: comma,
-        // parentheses, backslash, double-quote. Preserves dots for valid emails.
-        final safeId = user.id.replaceAll(RegExp(r'[,()\\"]'), '');
-        final safeEmail = user.email!.replaceAll(RegExp(r'[,()\\"]'), '');
-        final memberRes = await _client
-            .from('members')
-            .select()
-            .or('auth_user_id.eq.$safeId,email.eq.$safeEmail')
-            .limit(1)
-            .maybeSingle();
-        if (memberRes != null) {
-          member = Member.fromJson(memberRes);
-        }
-      }
-    } catch (e) {
-      debugPrint('[AuthService] Error finding member record: $e');
     }
 
     return UserProfileData(
       user: user,
-      role: role,
+      profile: profile,
+      role: profile?.role ?? AppRole.viewer,
       member: member,
     );
   }
+
+  /// F07: Update own `public.profile` fields (`name`, `mobile`, `photo`).
+  /// Restricted fields (`role`, `member_id`, audit columns) are never sent and
+  /// are enforced by PostgreSQL `protect_profile_fields()`.
+  Future<UserProfile> updateOwnProfile({
+    String? name,
+    String? mobile,
+    String? photo,
+  }) async {
+    final user = currentUser;
+    if (user == null) {
+      throw StateError('Authentication required to update profile.');
+    }
+
+    final payload = UserProfile.toSelfUpdateJson(
+      name: name,
+      mobile: mobile,
+      photo: photo,
+    );
+
+    final updated = await _client
+        .from(AppConstants.profileTable)
+        .update(payload)
+        .eq('id', user.id)
+        .select()
+        .single();
+
+    return UserProfile.fromJson(updated);
+  }
+
+  /// F07: Update own linked `public.member` personal fields
+  /// (`name`, `mobile`, `email`, `photo`, `date_of_birth`, `wedding_anniversary`).
+  /// Restricted fields (`role`, `is_active`, `notes`, `join_date`, audit columns)
+  /// are never sent and are enforced by PostgreSQL `protect_member_fields()`.
+  Future<LinkedMember> updateLinkedMember({
+    required String memberId,
+    required String name,
+    required String mobile,
+    String? email,
+    String? photo,
+    DateTime? dateOfBirth,
+    DateTime? weddingAnniversary,
+  }) async {
+    final user = currentUser;
+    if (user == null) {
+      throw StateError('Authentication required to update linked member.');
+    }
+
+    final payload = LinkedMember.toSelfUpdateJson(
+      name: name,
+      mobile: mobile,
+      email: email,
+      photo: photo,
+      dateOfBirth: dateOfBirth,
+      weddingAnniversary: weddingAnniversary,
+    );
+
+    final updated = await _client
+        .from(AppConstants.memberTable)
+        .update(payload)
+        .eq('id', memberId)
+        .select()
+        .single();
+
+    return LinkedMember.fromJson(updated);
+  }
+
+  /// Admin-only: list all active user profiles for role/member-link management.
+  Future<List<UserProfile>> listProfilesForAdmin() async {
+    final rows = await _client
+        .from(AppConstants.profileTable)
+        .select()
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .map((row) => UserProfile.fromJson(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Admin-only: list active members to link a profile to a member record.
+  Future<List<LinkedMember>> listMembersForAdminLinking() async {
+    final rows = await _client
+        .from(AppConstants.memberTable)
+        .select()
+        .isFilter('deleted_at', null)
+        .order('name', ascending: true);
+
+    return (rows as List<dynamic>)
+        .map((row) => LinkedMember.fromJson(row as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Admin-only: update a user's `role` and/or `member_id` link on `public.profile`.
+  Future<UserProfile> adminUpdateProfileLinkAndRole({
+    required String profileId,
+    required AppRole role,
+    String? memberId,
+  }) async {
+    final updated = await _client
+        .from(AppConstants.profileTable)
+        .update({
+          'role': role.dbValue,
+          'member_id': memberId,
+        })
+        .eq('id', profileId)
+        .select()
+        .single();
+
+    return UserProfile.fromJson(updated);
+  }
 }
 
-/// Data bundle containing the current user's auth user, role, and linked member profile.
+/// Data bundle containing the current user's auth user, `public.profile`, role,
+/// and optional admin-linked `public.member`.
 class UserProfileData {
   final User user;
-  final MemberRole role;
-  final Member? member;
+  final UserProfile? profile;
+  final AppRole role;
+  final LinkedMember? member;
 
   const UserProfileData({
     required this.user,
+    this.profile,
     required this.role,
     this.member,
   });
 
   String get displayName {
-    if (member != null && member!.name.isNotEmpty) {
-      return member!.name;
+    final profileName = profile?.name?.trim();
+    if (profileName != null && profileName.isNotEmpty) {
+      return profileName;
     }
-    final metaName = user.userMetadata?['full_name'] as String?;
-    if (metaName != null && metaName.isNotEmpty) {
-      return metaName;
+    if (member != null && member!.name.trim().isNotEmpty) {
+      return member!.name.trim();
+    }
+    final metaName =
+        (user.userMetadata?['full_name'] ?? user.userMetadata?['name'])
+            as String?;
+    if (metaName != null && metaName.trim().isNotEmpty) {
+      return metaName.trim();
     }
     if (user.email != null && user.email!.contains('@')) {
       final prefix = user.email!.split('@').first;
-      return prefix[0].toUpperCase() + prefix.substring(1);
+      if (prefix.isNotEmpty) {
+        return prefix[0].toUpperCase() + prefix.substring(1);
+      }
     }
     return 'User Profile';
   }
 
+  String? get photoUrl {
+    final p = profile?.photo?.trim();
+    if (p != null && p.isNotEmpty) return p;
+    final m = member?.photo?.trim();
+    if (m != null && m.isNotEmpty) return m;
+    return null;
+  }
+
+  String? get mobile {
+    final p = profile?.mobile?.trim();
+    if (p != null && p.isNotEmpty) return p;
+    final m = member?.mobile.trim();
+    if (m != null && m.isNotEmpty) return m;
+    return null;
+  }
+
   String get initials {
     final name = displayName;
-    final parts = name.trim().split(' ');
+    final parts = name.trim().split(RegExp(r'\s+'));
     if (parts.length >= 2) {
       return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
     }
@@ -220,45 +346,42 @@ class UserProfileData {
   }
 }
 
-// ─── Riverpod Providers ─────────────────────────────────────────
+// ─── Riverpod 3 Providers ───────────────────────────────────────
 
 /// Provider for the Supabase client instance.
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   return Supabase.instance.client;
 });
 
-/// Provider for the AuthService.
+/// Provider for [AuthService].
 final authServiceProvider = Provider<AuthService>((ref) {
   return AuthService(ref.watch(supabaseClientProvider));
 });
 
-/// Stream provider for auth state changes.
+/// Stream provider for Supabase auth state changes.
 final authStateProvider = StreamProvider<AuthState>((ref) {
   return ref.watch(authServiceProvider).authStateChanges;
 });
 
-/// Provider for current user.
-/// Depends on [authStateProvider] so it reactively updates on login/logout.
+/// Provider for current authenticated [User], reacting to auth state changes.
 final currentUserProvider = Provider<User?>((ref) {
-  // Subscribe to the auth state stream so this provider rebuilds when
-  // the user signs in or out.
   ref.watch(authStateProvider);
   return ref.watch(authServiceProvider).currentUser;
 });
 
-/// Future provider for whether the current user is admin.
+/// Future provider for the current user's [AppRole].
+final currentUserRoleProvider = FutureProvider<AppRole>((ref) async {
+  ref.watch(currentUserProvider);
+  return ref.watch(authServiceProvider).getCurrentUserRole();
+});
+
+/// Future provider for whether the current user is an admin.
 final isAdminProvider = FutureProvider<bool>((ref) async {
   ref.watch(currentUserProvider);
   return ref.watch(authServiceProvider).isAdmin();
 });
 
-/// Future provider for the current user's role.
-final currentUserRoleProvider = FutureProvider<MemberRole>((ref) async {
-  ref.watch(currentUserProvider);
-  return ref.watch(authServiceProvider).getCurrentUserRole();
-});
-
-/// Future provider for current user's profile data.
+/// Future provider for the current user's profile and linked member data.
 final userProfileProvider = FutureProvider<UserProfileData?>((ref) async {
   ref.watch(currentUserProvider);
   return ref.watch(authServiceProvider).getCurrentUserProfileData();

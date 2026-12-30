@@ -26,7 +26,7 @@ class EventFolderScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final projectAsync = ref.watch(projectDetailProvider(projectId));
     final eventsAsync = ref.watch(projectEventsProvider(projectId));
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
+    final isAdmin = ref.watch(isAdminProvider).value ?? false;
 
     return projectAsync.when(
       data: (project) {

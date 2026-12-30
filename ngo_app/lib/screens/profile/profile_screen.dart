@@ -1,19 +1,20 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../config/constants.dart';
-import '../../config/theme.dart';
 import '../../config/router.dart';
+import '../../config/theme.dart';
 import '../../models/enums.dart';
+import '../../models/profile.dart';
 import '../../services/auth_service.dart';
+import '../../utils/error_utils.dart';
 import '../../widgets/shimmer_widgets.dart';
 
-
-/// Profile Dashboard Screen — displays current user details, role, member information,
-/// and provides option to log out.
+/// Profile Screen — displays current user details, role, F07 own-profile editing,
+/// linked member personal-field editing, and admin-only user-to-member linking.
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
@@ -53,20 +54,22 @@ class ProfileScreen extends ConsumerWidget {
       body: userProfileAsync.when(
         data: (profileData) {
           if (profileData == null) {
-            return _buildNotLoggedIn(context, ref);
+            return _buildNotLoggedIn(context);
           }
 
           final user = profileData.user;
+          final profile = profileData.profile;
           final role = profileData.role;
           final member = profileData.member;
           final displayName = profileData.displayName;
           final initials = profileData.initials;
-          final photoUrl = member?.photoUrl;
+          final photoUrl = profileData.photoUrl;
 
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(userProfileProvider);
               ref.invalidate(currentUserRoleProvider);
+              ref.invalidate(isAdminProvider);
             },
             child: ListView(
               padding: const EdgeInsets.symmetric(
@@ -90,7 +93,6 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      // Profile Avatar
                       Stack(
                         alignment: Alignment.bottomRight,
                         children: [
@@ -143,11 +145,9 @@ class ProfileScreen extends ConsumerWidget {
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
-                              role == MemberRole.admin
+                              role == AppRole.admin
                                   ? Icons.security
-                                  : role == MemberRole.volunteer
-                                      ? Icons.volunteer_activism
-                                      : Icons.verified_user,
+                                  : Icons.verified_user,
                               color: Colors.white,
                               size: 16,
                             ),
@@ -155,8 +155,6 @@ class ProfileScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: AppTheme.spacingMD),
-
-                      // Name & Email
                       Text(
                         displayName,
                         style: const TextStyle(
@@ -178,12 +176,9 @@ class ProfileScreen extends ConsumerWidget {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: AppTheme.spacingMD),
-
-                      // Role & Status Badges
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          // Role Badge
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -200,11 +195,9 @@ class ProfileScreen extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  role == MemberRole.admin
+                                  role == AppRole.admin
                                       ? Icons.admin_panel_settings
-                                      : role == MemberRole.volunteer
-                                          ? Icons.volunteer_activism
-                                          : Icons.person_outline,
+                                      : Icons.person_outline,
                                   color: Colors.white,
                                   size: 14,
                                 ),
@@ -220,41 +213,47 @@ class ProfileScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-
-                          // Active Status Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.tertiaryColor.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(100),
-                              border: Border.all(
-                                color: AppTheme.tertiaryColor.withValues(alpha: 0.5),
+                          if (member != null) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.tertiaryColor
+                                    .withValues(alpha: 0.25),
+                                borderRadius: BorderRadius.circular(100),
+                                border: Border.all(
+                                  color: AppTheme.tertiaryColor
+                                      .withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    member.isActive
+                                        ? Icons.check_circle
+                                        : Icons.pause_circle_outline,
+                                    color: AppTheme.tertiaryColor,
+                                    size: 14,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    member.isActive
+                                        ? 'Linked: ${member.role}'
+                                        : 'Inactive Member',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.check_circle,
-                                  color: AppTheme.tertiaryColor,
-                                  size: 14,
-                                ),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Active Member',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          ],
                         ],
                       ),
                     ],
@@ -270,10 +269,11 @@ class ProfileScreen extends ConsumerWidget {
                       child: _InfoTile(
                         icon: Icons.calendar_today,
                         iconColor: AppTheme.primaryColor,
-                        label: 'Member Since',
+                        label: member != null ? 'Member Since' : 'Joined',
                         value: member != null
                             ? DateFormat('MMM yyyy').format(member.joinDate)
-                            : DateFormat('MMM yyyy').format(DateTime.parse(user.createdAt)),
+                            : DateFormat('MMM yyyy')
+                                .format(DateTime.parse(user.createdAt)),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -290,76 +290,11 @@ class ProfileScreen extends ConsumerWidget {
 
                 const SizedBox(height: AppTheme.spacingLG),
 
-                // ── Member Details Section ──
-                if (member != null) ...[
-                  _SectionHeader(title: 'Personal Information', icon: Icons.person_outline),
-                  const SizedBox(height: 8),
-                  Container(
-                    decoration: AppTheme.adaptiveCardDecoration(
-                      context,
-                      radius: AppTheme.radiusLarge,
-                    ),
-                    child: Column(
-                      children: [
-                        _DetailRow(
-                          icon: Icons.phone_outlined,
-                          title: 'Mobile Number',
-                          value: member.mobile.isNotEmpty ? member.mobile : 'Not provided',
-                        ),
-                        const Divider(height: 1, indent: 56),
-                        _DetailRow(
-                          icon: Icons.cake_outlined,
-                          title: 'Date of Birth',
-                          value: member.dateOfBirth != null
-                              ? DateFormat('MMMM d, yyyy').format(member.dateOfBirth!)
-                              : 'Not specified',
-                          subtitle: member.daysUntilBirthday >= 0
-                              ? (member.daysUntilBirthday == 0
-                                  ? '🎉 Birthday Today!'
-                                  : 'Birthday in ${member.daysUntilBirthday} days')
-                              : null,
-                        ),
-                        if (member.weddingAnniversary != null) ...[
-                          const Divider(height: 1, indent: 56),
-                          _DetailRow(
-                            icon: Icons.favorite_outline,
-                            title: 'Wedding Anniversary',
-                            value: DateFormat('MMMM d, yyyy').format(member.weddingAnniversary!),
-                          ),
-                        ],
-                        if (member.address != null && member.address!.isNotEmpty) ...[
-                          const Divider(height: 1, indent: 56),
-                          _DetailRow(
-                            icon: Icons.location_on_outlined,
-                            title: 'Address',
-                            value: member.address!,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  // Edit Member Profile Button (admin-only per members RLS)
-                  if (role == MemberRole.admin) ...[
-                    const SizedBox(height: AppTheme.spacingMD),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => context.push('/members/${member.id}/edit'),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text('Edit Member Profile'),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: AppTheme.spacingLG),
-                ],
-
-                // ── Account Info Section ──
-                _SectionHeader(title: 'Account Settings', icon: Icons.settings_outlined),
+                // ── F07: Own Account Profile Section ──
+                _SectionHeader(
+                  title: 'My Account Profile',
+                  icon: Icons.manage_accounts_outlined,
+                ),
                 const SizedBox(height: 8),
                 Container(
                   decoration: AppTheme.adaptiveCardDecoration(
@@ -369,27 +304,162 @@ class ProfileScreen extends ConsumerWidget {
                   child: Column(
                     children: [
                       _DetailRow(
+                        icon: Icons.person_outline,
+                        title: 'Display Name',
+                        value: profile?.name?.isNotEmpty == true
+                            ? profile!.name!
+                            : displayName,
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      _DetailRow(
+                        icon: Icons.phone_outlined,
+                        title: 'Mobile Number',
+                        value: profile?.mobile?.isNotEmpty == true
+                            ? profile!.mobile!
+                            : 'Not provided',
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      _DetailRow(
                         icon: Icons.email_outlined,
                         title: 'Email Address',
                         value: user.email ?? 'No email',
                       ),
                       const Divider(height: 1, indent: 56),
                       _DetailRow(
-                        icon: Icons.fingerprint,
-                        title: 'User ID',
-                        value: '${user.id.substring(0, 18)}...',
-                      ),
-                      const Divider(height: 1, indent: 56),
-                      _DetailRow(
                         icon: Icons.verified_outlined,
                         title: 'Auth Provider',
-                        value: user.appMetadata['provider']?.toString().toUpperCase() ?? 'SUPABASE',
+                        value: user.appMetadata['provider']
+                                ?.toString()
+                                .toUpperCase() ??
+                            'SUPABASE',
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: AppTheme.spacingSM),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openEditOwnProfileSheet(
+                      context,
+                      ref,
+                      profile: profile,
+                      fallbackName: displayName,
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit My Profile'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
 
                 const SizedBox(height: AppTheme.spacingLG),
+
+                // ── F07: Linked Member Details Section ──
+                if (member != null) ...[
+                  _SectionHeader(
+                    title: 'Linked Member Details',
+                    icon: Icons.person_pin_outlined,
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    decoration: AppTheme.adaptiveCardDecoration(
+                      context,
+                      radius: AppTheme.radiusLarge,
+                    ),
+                    child: Column(
+                      children: [
+                        _DetailRow(
+                          icon: Icons.badge_outlined,
+                          title: 'NGO Role (Admin-managed)',
+                          value: member.role,
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        _DetailRow(
+                          icon: Icons.phone_outlined,
+                          title: 'Member Mobile',
+                          value: member.mobile.isNotEmpty
+                              ? member.mobile
+                              : 'Not provided',
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        _DetailRow(
+                          icon: Icons.email_outlined,
+                          title: 'Member Email',
+                          value: member.email?.isNotEmpty == true
+                              ? member.email!
+                              : 'Not provided',
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        _DetailRow(
+                          icon: Icons.cake_outlined,
+                          title: 'Date of Birth',
+                          value: member.dateOfBirth != null
+                              ? DateFormat('MMMM d, yyyy')
+                                  .format(member.dateOfBirth!)
+                              : 'Not specified',
+                          subtitle: member.daysUntilBirthday >= 0
+                              ? (member.daysUntilBirthday == 0
+                                  ? 'Birthday Today!'
+                                  : 'Birthday in ${member.daysUntilBirthday} days')
+                              : null,
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        _DetailRow(
+                          icon: Icons.favorite_outline,
+                          title: 'Wedding Anniversary',
+                          value: member.weddingAnniversary != null
+                              ? DateFormat('MMMM d, yyyy')
+                                  .format(member.weddingAnniversary!)
+                              : 'Not specified',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppTheme.spacingSM),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openEditLinkedMemberSheet(
+                        context,
+                        ref,
+                        member: member,
+                      ),
+                      icon: const Icon(Icons.edit_note_outlined, size: 18),
+                      label: const Text('Edit My Member Details'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppTheme.spacingLG),
+                ],
+
+                // ── Admin-Only: Role & Member Linking ──
+                if (role == AppRole.admin) ...[
+                  _SectionHeader(
+                    title: 'Admin Controls',
+                    icon: Icons.admin_panel_settings_outlined,
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openAdminUserLinksSheet(
+                        context,
+                        ref,
+                        currentUserId: user.id,
+                      ),
+                      icon: const Icon(Icons.link, size: 18),
+                      label: const Text('Manage User Links & Roles'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppTheme.spacingLG),
+                ],
 
                 // ── NGO App Info Card ──
                 Container(
@@ -418,15 +488,20 @@ class ProfileScreen extends ConsumerWidget {
                           children: [
                             Text(
                               'श्री श्याम सेवा समिति',
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'नर सेवा, नारायण सेवा · v1.0.0',
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: AppTheme.dynamicTextSecondary(context),
+                              'नर सेवा, नारायण सेवा · v${AppConstants.appVersion}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color:
+                                        AppTheme.dynamicTextSecondary(context),
                                   ),
                             ),
                           ],
@@ -448,7 +523,8 @@ class ProfileScreen extends ConsumerWidget {
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusLarge),
                         border: Border.all(
                           color: AppTheme.errorColor.withValues(alpha: 0.3),
                         ),
@@ -488,7 +564,11 @@ class ProfileScreen extends ConsumerWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.error_outline, size: 48, color: AppTheme.errorColor),
+                const Icon(
+                  Icons.error_outline,
+                  size: 48,
+                  color: AppTheme.errorColor,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'Failed to load profile details',
@@ -497,7 +577,7 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 ElevatedButton(
                   onPressed: () => ref.invalidate(userProfileProvider),
-                  child: const Text('Try Again'),
+                  child: const Text('Retry'),
                 ),
               ],
             ),
@@ -507,14 +587,81 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildNotLoggedIn(BuildContext context, WidgetRef ref) {
+  Future<void> _openEditOwnProfileSheet(
+    BuildContext context,
+    WidgetRef ref, {
+    required UserProfile? profile,
+    required String fallbackName,
+  }) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _EditOwnProfileSheet(
+        initialName: profile?.name ?? fallbackName,
+        initialMobile: profile?.mobile ?? '',
+        initialPhoto: profile?.photo ?? '',
+      ),
+    );
+
+    if (saved == true && context.mounted) {
+      ref.invalidate(userProfileProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile updated successfully')),
+      );
+    }
+  }
+
+  Future<void> _openEditLinkedMemberSheet(
+    BuildContext context,
+    WidgetRef ref, {
+    required LinkedMember member,
+  }) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _EditLinkedMemberSheet(member: member),
+    );
+
+    if (saved == true && context.mounted) {
+      ref.invalidate(userProfileProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Member details updated successfully')),
+      );
+    }
+  }
+
+  Future<void> _openAdminUserLinksSheet(
+    BuildContext context,
+    WidgetRef ref, {
+    required String currentUserId,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _AdminUserLinksSheet(currentUserId: currentUserId),
+    );
+    if (context.mounted) {
+      ref.invalidate(userProfileProvider);
+      ref.invalidate(currentUserRoleProvider);
+      ref.invalidate(isAdminProvider);
+    }
+  }
+
+  Widget _buildNotLoggedIn(BuildContext context) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTheme.spacingLG),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.account_circle_outlined, size: 64, color: AppTheme.dynamicTextHint(context)),
+            Icon(
+              Icons.account_circle_outlined,
+              size: 64,
+              color: AppTheme.dynamicTextHint(context),
+            ),
             const SizedBox(height: 16),
             const Text(
               'Not Logged In',
@@ -522,7 +669,7 @@ class ProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Please sign in to view your profile dashboard.',
+              'Please sign in to view your profile.',
               textAlign: TextAlign.center,
               style: TextStyle(color: AppTheme.dynamicTextHint(context)),
             ),
@@ -564,8 +711,7 @@ class ProfileScreen extends ConsumerWidget {
             ),
             onPressed: () async {
               Navigator.of(dialogContext).pop();
-              final authService = ref.read(authServiceProvider);
-              await authService.signOut();
+              await ref.read(authServiceProvider).signOut();
               if (context.mounted) {
                 context.go(AppRoutes.login);
               }
@@ -573,6 +719,695 @@ class ProfileScreen extends ConsumerWidget {
             child: const Text('Log Out'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ─── F07: Edit Own Profile Sheet ─────────────────────────────────────────────
+
+class _EditOwnProfileSheet extends ConsumerStatefulWidget {
+  final String initialName;
+  final String initialMobile;
+  final String initialPhoto;
+
+  const _EditOwnProfileSheet({
+    required this.initialName,
+    required this.initialMobile,
+    required this.initialPhoto,
+  });
+
+  @override
+  ConsumerState<_EditOwnProfileSheet> createState() =>
+      _EditOwnProfileSheetState();
+}
+
+class _EditOwnProfileSheetState extends ConsumerState<_EditOwnProfileSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _mobileController;
+  late final TextEditingController _photoController;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+    _mobileController = TextEditingController(text: widget.initialMobile);
+    _photoController = TextEditingController(text: widget.initialPhoto);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _mobileController.dispose();
+    _photoController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      await ref.read(authServiceProvider).updateOwnProfile(
+            name: _nameController.text,
+            mobile: _mobileController.text,
+            photo: _photoController.text,
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = ErrorUtils.friendlyMessage(e);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: AppTheme.spacingMD,
+        right: AppTheme.spacingMD,
+        top: AppTheme.spacingMD,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppTheme.spacingMD,
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Edit My Profile',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Account role and member link are managed by the admin.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppTheme.dynamicTextSecondary(context),
+                    ),
+              ),
+              const SizedBox(height: AppTheme.spacingMD),
+              if (_error != null) ...[
+                _ErrorBanner(message: _error!),
+                const SizedBox(height: AppTheme.spacingSM),
+              ],
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Name',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                textInputAction: TextInputAction.next,
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Name is required';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              TextFormField(
+                controller: _mobileController,
+                decoration: const InputDecoration(
+                  labelText: 'Mobile Number',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              TextFormField(
+                controller: _photoController,
+                decoration: const InputDecoration(
+                  labelText: 'Photo URL (optional)',
+                  prefixIcon: Icon(Icons.image_outlined),
+                ),
+                keyboardType: TextInputType.url,
+              ),
+              const SizedBox(height: AppTheme.spacingLG),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed:
+                          _saving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(_error != null ? 'Retry' : 'Save'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── F07: Edit Linked Member Personal Details Sheet ───────────────────────────
+
+class _EditLinkedMemberSheet extends ConsumerStatefulWidget {
+  final LinkedMember member;
+
+  const _EditLinkedMemberSheet({required this.member});
+
+  @override
+  ConsumerState<_EditLinkedMemberSheet> createState() =>
+      _EditLinkedMemberSheetState();
+}
+
+class _EditLinkedMemberSheetState
+    extends ConsumerState<_EditLinkedMemberSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _mobileController;
+  late final TextEditingController _emailController;
+  late final TextEditingController _photoController;
+  DateTime? _dob;
+  DateTime? _anniversary;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.member.name);
+    _mobileController = TextEditingController(text: widget.member.mobile);
+    _emailController = TextEditingController(text: widget.member.email ?? '');
+    _photoController = TextEditingController(text: widget.member.photo ?? '');
+    _dob = widget.member.dateOfBirth;
+    _anniversary = widget.member.weddingAnniversary;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _mobileController.dispose();
+    _emailController.dispose();
+    _photoController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate({
+    required DateTime? initial,
+    required ValueChanged<DateTime?> onSelected,
+  }) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial ?? DateTime(now.year - 25, now.month, now.day),
+      firstDate: DateTime(1920),
+      lastDate: now,
+    );
+    if (picked != null) {
+      onSelected(picked);
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      await ref.read(authServiceProvider).updateLinkedMember(
+            memberId: widget.member.id,
+            name: _nameController.text,
+            mobile: _mobileController.text,
+            email: _emailController.text,
+            photo: _photoController.text,
+            dateOfBirth: _dob,
+            weddingAnniversary: _anniversary,
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = ErrorUtils.friendlyMessage(e);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: AppTheme.spacingMD,
+        right: AppTheme.spacingMD,
+        top: AppTheme.spacingMD,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppTheme.spacingMD,
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Edit My Member Details',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'NGO role (${widget.member.role}), active status, join date, and notes are managed by the admin.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppTheme.dynamicTextSecondary(context),
+                    ),
+              ),
+              const SizedBox(height: AppTheme.spacingMD),
+              if (_error != null) ...[
+                _ErrorBanner(message: _error!),
+                const SizedBox(height: AppTheme.spacingSM),
+              ],
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Full Name *',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Name is required' : null,
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              TextFormField(
+                controller: _mobileController,
+                decoration: const InputDecoration(
+                  labelText: 'Mobile Number *',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                keyboardType: TextInputType.phone,
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Mobile number is required'
+                    : null,
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              TextFormField(
+                controller: _emailController,
+                decoration: const InputDecoration(
+                  labelText: 'Email (optional)',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+                keyboardType: TextInputType.emailAddress,
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              TextFormField(
+                controller: _photoController,
+                decoration: const InputDecoration(
+                  labelText: 'Photo URL (optional)',
+                  prefixIcon: Icon(Icons.image_outlined),
+                ),
+                keyboardType: TextInputType.url,
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              _DatePickerRow(
+                label: 'Date of Birth',
+                icon: Icons.cake_outlined,
+                date: _dob,
+                onPick: () => _pickDate(
+                  initial: _dob,
+                  onSelected: (d) => setState(() => _dob = d),
+                ),
+                onClear: () => setState(() => _dob = null),
+              ),
+              const SizedBox(height: AppTheme.spacingSM),
+              _DatePickerRow(
+                label: 'Wedding Anniversary',
+                icon: Icons.favorite_outline,
+                date: _anniversary,
+                onPick: () => _pickDate(
+                  initial: _anniversary,
+                  onSelected: (d) => setState(() => _anniversary = d),
+                ),
+                onClear: () => setState(() => _anniversary = null),
+              ),
+              const SizedBox(height: AppTheme.spacingLG),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed:
+                          _saving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(_error != null ? 'Retry' : 'Save'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Admin-Only: Manage User Links & Roles Sheet ────────────────────────────
+
+class _AdminUserLinksSheet extends ConsumerStatefulWidget {
+  final String currentUserId;
+
+  const _AdminUserLinksSheet({required this.currentUserId});
+
+  @override
+  ConsumerState<_AdminUserLinksSheet> createState() =>
+      _AdminUserLinksSheetState();
+}
+
+class _AdminUserLinksSheetState extends ConsumerState<_AdminUserLinksSheet> {
+  bool _loading = true;
+  String? _error;
+  List<UserProfile> _profiles = [];
+  List<LinkedMember> _members = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final auth = ref.read(authServiceProvider);
+      final results = await Future.wait([
+        auth.listProfilesForAdmin(),
+        auth.listMembersForAdminLinking(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _profiles = results[0] as List<UserProfile>;
+          _members = results[1] as List<LinkedMember>;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = ErrorUtils.friendlyMessage(e);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _editUserLink(UserProfile profile) async {
+    var selectedRole = profile.role;
+    String? selectedMemberId = profile.memberId;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(profile.name ?? 'User Account'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<AppRole>(
+                value: selectedRole,
+                decoration: const InputDecoration(labelText: 'Account Role'),
+                items: AppRole.values
+                    .map(
+                      (r) => DropdownMenuItem(
+                        value: r,
+                        child: Text(r.displayName),
+                      ),
+                    )
+                    .toList(),
+                onChanged: profile.id == widget.currentUserId
+                    ? null
+                    : (val) {
+                        if (val != null) {
+                          setDialogState(() => selectedRole = val);
+                        }
+                      },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                value: selectedMemberId,
+                decoration: const InputDecoration(labelText: 'Linked Member'),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Not linked'),
+                  ),
+                  ..._members.map(
+                    (m) => DropdownMenuItem<String?>(
+                      value: m.id,
+                      child: Text('${m.name} (${m.mobile})'),
+                    ),
+                  ),
+                ],
+                onChanged: (val) =>
+                    setDialogState(() => selectedMemberId = val),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      await ref.read(authServiceProvider).adminUpdateProfileLinkAndRole(
+            profileId: profile.id,
+            role: selectedRole,
+            memberId: selectedMemberId,
+          );
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('User link and role updated')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ErrorUtils.showErrorSnackBar(context, e);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.72,
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spacingMD),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Manage User Links & Roles',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh),
+                  tooltip: 'Refresh',
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_error!, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              ElevatedButton(
+                                onPressed: _load,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : _profiles.isEmpty
+                          ? const Center(child: Text('No user profiles found.'))
+                          : ListView.separated(
+                              itemCount: _profiles.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final p = _profiles[index];
+                                final linked = _members
+                                    .where((m) => m.id == p.memberId)
+                                    .firstOrNull;
+                                return ListTile(
+                                  leading: Icon(
+                                    p.role == AppRole.admin
+                                        ? Icons.admin_panel_settings
+                                        : Icons.person_outline,
+                                  ),
+                                  title: Text(
+                                    p.name?.isNotEmpty == true
+                                        ? p.name!
+                                        : 'User ${p.id.substring(0, 8)}',
+                                  ),
+                                  subtitle: Text(
+                                    '${p.role.displayName} · ${linked != null ? 'Linked: ${linked.name}' : 'Not linked'}',
+                                  ),
+                                  trailing: TextButton(
+                                    onPressed: () => _editUserLink(p),
+                                    child: const Text('Edit'),
+                                  ),
+                                );
+                              },
+                            ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Shared UI Helpers ──────────────────────────────────────────────────────
+
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+
+  const _ErrorBanner({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppTheme.errorColor.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+        border: Border.all(color: AppTheme.errorColor.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, size: 18, color: AppTheme.errorColor),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.errorColor,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DatePickerRow extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final DateTime? date;
+  final VoidCallback onPick;
+  final VoidCallback onClear;
+
+  const _DatePickerRow({
+    required this.label,
+    required this.icon,
+    required this.date,
+    required this.onPick,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onPick,
+      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          suffixIcon: date != null
+              ? IconButton(
+                  icon: const Icon(Icons.clear, size: 18),
+                  onPressed: onClear,
+                )
+              : const Icon(Icons.calendar_today, size: 18),
+        ),
+        child: Text(
+          date != null
+              ? DateFormat('MMMM d, yyyy').format(date!)
+              : 'Tap to select',
+        ),
       ),
     );
   }
@@ -592,9 +1427,10 @@ class _SectionHeader extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           title,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+          style: Theme.of(context)
+              .textTheme
+              .titleSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
       ],
     );
@@ -647,9 +1483,10 @@ class _InfoTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -678,7 +1515,11 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: Icon(icon, size: 20, color: AppTheme.dynamicTextSecondary(context)),
+      leading: Icon(
+        icon,
+        size: 20,
+        color: AppTheme.dynamicTextSecondary(context),
+      ),
       title: Text(
         title,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -692,9 +1533,10 @@ class _DetailRow extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             value,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+            style: Theme.of(context)
+                .textTheme
+                .titleSmall
+                ?.copyWith(fontWeight: FontWeight.w600),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 2),

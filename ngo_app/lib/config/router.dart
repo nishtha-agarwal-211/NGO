@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'package:go_router/go_router.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter/material.dart';
 
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
@@ -58,45 +58,53 @@ class AppRoutes {
   static const String eventFolder = '/projects/:id/events';
 }
 
-/// GoRouter configuration with auth redirect.
+/// Evaluates GoRouter auth and role redirects for a given route state.
+///
+/// PRD v2.0: Every route (including `/news`) requires authentication.
+/// Unauthenticated users only see `/login` or `/signup`.
+Future<String?> evaluateAuthRedirect({
+  required bool isLoggedIn,
+  required String matchedLocation,
+  required Future<bool> Function() checkIsAdmin,
+}) async {
+  final isAuthRoute = matchedLocation == AppRoutes.login ||
+      matchedLocation == AppRoutes.signup;
+
+  if (!isLoggedIn && !isAuthRoute) return AppRoutes.login;
+  if (isLoggedIn && isAuthRoute) return AppRoutes.dashboard;
+
+  final isAdminOnlyRoute = matchedLocation.startsWith(AppRoutes.donors) ||
+      matchedLocation == AppRoutes.memberAdd ||
+      matchedLocation == AppRoutes.projectAdd ||
+      matchedLocation == AppRoutes.eventAdd ||
+      matchedLocation == AppRoutes.newsAdd ||
+      matchedLocation.endsWith('/edit');
+
+  if (isLoggedIn && isAdminOnlyRoute) {
+    final isAdmin = await checkIsAdmin();
+    if (!isAdmin) return AppRoutes.dashboard;
+  }
+
+  return null;
+}
+
+/// GoRouter configuration with mandatory auth and admin-role redirect.
 final routerProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final refreshListenable = GoRouterRefreshStream(
+    Supabase.instance.client.auth.onAuthStateChange,
+  );
+
+  final router = GoRouter(
     initialLocation: AppRoutes.dashboard,
-    debugLogDiagnostics: true,
-    refreshListenable: GoRouterRefreshStream(
-      Supabase.instance.client.auth.onAuthStateChange,
-    ),
+    debugLogDiagnostics: kDebugMode,
+    refreshListenable: refreshListenable,
     redirect: (context, state) async {
-      final session = Supabase.instance.client.auth.currentSession;
-      final isLoggedIn = session != null;
-      final isAuthRoute = state.matchedLocation == AppRoutes.login ||
-          state.matchedLocation == AppRoutes.signup;
-      final isNewsRoute = state.matchedLocation.startsWith('/news');
-
-      // Allow unauthenticated access to news routes (public)
-      if (isNewsRoute) return null;
-
-      // Redirect to login if not authenticated
-      if (!isLoggedIn && !isAuthRoute) return AppRoutes.login;
-
-      // Redirect away from login/signup if already authenticated
-      if (isLoggedIn && isAuthRoute) return AppRoutes.dashboard;
-
-      // Restrict admin-only routes (donors and all add/edit forms)
-      final loc = state.matchedLocation;
-      final isAdminOnlyRoute = loc.startsWith(AppRoutes.donors) ||
-          loc == AppRoutes.memberAdd ||
-          loc == AppRoutes.projectAdd ||
-          loc == AppRoutes.eventAdd ||
-          loc == AppRoutes.newsAdd ||
-          loc.endsWith('/edit');
-
-      if (isLoggedIn && isAdminOnlyRoute) {
-        final isAdmin = await ref.read(authServiceProvider).isAdmin();
-        if (!isAdmin) return AppRoutes.dashboard;
-      }
-
-      return null;
+      final isLoggedIn = Supabase.instance.client.auth.currentSession != null;
+      return evaluateAuthRedirect(
+        isLoggedIn: isLoggedIn,
+        matchedLocation: state.matchedLocation,
+        checkIsAdmin: () => ref.read(isAdminProvider.future),
+      );
     },
     routes: [
       // Login & Sign Up (no shell)
@@ -252,6 +260,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  ref.onDispose(() {
+    refreshListenable.dispose();
+    router.dispose();
+  });
+
+  return router;
 });
 
 /// A [Listenable] that notifies listeners when a [Stream] fires.
