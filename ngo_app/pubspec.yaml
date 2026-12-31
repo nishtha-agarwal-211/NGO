@@ -18,15 +18,9 @@ dependencies:
 
   # State Management (Riverpod 3)
   flutter_riverpod: ^3.0.0
-  riverpod_annotation: ^3.0.0
 
   # Navigation
   go_router: ^14.8.1
-
-
-  # Data Classes & Serialization
-  freezed_annotation: ^3.0.0
-  json_annotation: ^4.9.0
 
   # Image Handling
   image_picker: ^1.1.2
@@ -38,7 +32,6 @@ dependencies:
   table_calendar: ^3.2.0
   google_fonts: ^6.2.1
   shimmer: ^3.0.0
-  flutter_staggered_animations: ^1.1.1
 
   # Utilities
   intl: ^0.20.2
@@ -57,12 +50,6 @@ dev_dependencies:
 
   # Web implementation used to exercise compression in browser tests
   flutter_image_compress_web: ^0.1.5
-
-  # Code Generation
-  build_runner: ^2.5.4
-  freezed: ^3.0.0
-  json_serializable: ^6.9.5
-  riverpod_generator: ^3.0.0
 
 
 flutter:

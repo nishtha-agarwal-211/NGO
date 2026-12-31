@@ -10,7 +10,6 @@ class AppConstants {
 
   // Reminder Settings
   static const int birthdayReminderDays = 7;
-  static const int eventReminderHours = 24;
 
   // Pagination
   static const int defaultPageSize = 20;
@@ -43,15 +42,6 @@ class AppConstants {
   static const int avatarCachePx = 256;          // list / form / profile avatars
   static const int detailImageCachePx = 1080;    // detail headers and banners
 
-  // Video Settings
-  static const int videoMaxDurationSeconds = 60; // 1 minute max
-  static const int videoMaxSizeMB = 25;          // 25 MB max
-  static const int videoMaxBytes = videoMaxSizeMB * 1024 * 1024;
-
-  // Offline Sync
-  static const Duration syncInterval = Duration(minutes: 5);
-  static const int maxRetryAttempts = 3;
-
   // PRD v2.0 Supabase Table Names (singular)
   static const String profileTable = 'profile';
   static const String memberTable = 'member';
@@ -64,18 +54,6 @@ class AppConstants {
   static const String expenseTable = 'expense';
   static const String mediaTable = 'media';
   static const String newsItemTable = 'news_item';
-
-  // Legacy Table Names (to be removed as Steps 3–6 migrate each feature)
-  static const String profilesTable = 'profiles';
-  static const String membersTable = 'members';
-  static const String donorsTable = 'donors';
-  static const String donationsTable = 'donations';
-  static const String projectsTable = 'projects';
-  static const String eventsTable = 'events';
-  static const String eventVolunteersTable = 'event_volunteers';
-  static const String eventExpensesTable = 'event_expenses';
-  static const String photosTable = 'photos';
-  static const String newsItemsTable = 'news_items';
 
   // Day of Week (matching PostgreSQL convention used in schema)
   static const Map<int, String> dayOfWeekNames = {
