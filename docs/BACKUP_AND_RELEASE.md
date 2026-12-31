@@ -29,10 +29,17 @@ Because Supabase Free tier does not include automatic daily backups and pauses i
 
 ### Tested Restore Procedure (Verify Before Release & Monthly Thereafter)
 1. Spin up a clean local PostgreSQL instance or temporary staging Supabase project.
-2. Apply the versioned migrations in order:
+2. Apply the versioned migrations in order (`supabase/migrations/001` through `010`):
    - `supabase/migrations/001_initial_schema.sql`
    - `supabase/migrations/002_rls_and_auth_triggers.sql`
    - `supabase/migrations/003_views_and_rpcs.sql`
+   - `supabase/migrations/004_public_event_donors.sql`
+   - `supabase/migrations/005_viewer_member_details_and_celebrations.sql`
+   - `supabase/migrations/006_event_name.sql`
+   - `supabase/migrations/007_project_type_upcoming_and_completed_events.sql`
+   - `supabase/migrations/008_event_end_date.sql`
+   - `supabase/migrations/009_news_event_id.sql`
+   - `supabase/migrations/010_fix_dashboard_celebration_counts.sql`
 3. Restore data into the target database:
    ```sh
    pg_restore "$TARGET_DB_URL" \
@@ -73,8 +80,8 @@ Run these checks against the live Supabase project before distributing v1.0:
   - Newly signed-up user (email/password or Google) receives `role = 'viewer'` in `public.profile`.
   - Viewer can edit own `profile` (`name`, `photo`, `mobile`) and linked `member` personal fields, while attempts to change `role`, `member_id`, `is_active`, `notes`, or `join_date` are rejected by PostgreSQL triggers.
 - **Viewer Projections & RLS (`F01`–`F05`):**
-  - Viewer sees only active members' `name`, `photo`, and `role` via `get_viewer_members()`.
-  - Viewer sees only `project_name`, `event_date`, `location`, and `beneficiary_count` via `get_viewer_events()`.
+  - Viewer sees active members' details (excluding admin-only internal `notes`) via `get_viewer_members()` and 7-day IST celebrations via `get_upcoming_birthdays()` / `get_upcoming_anniversaries()`.
+  - Viewer sees `project_name`, `project_status`, `name`, `event_date`, `end_date`, `location`, `beneficiary_count`, and admin-approved `public_donor_names` via `get_viewer_events()`.
   - Viewer cannot query `donor`, `donation`, `expense`, or `event_sheet`.
 - **Media & Validation (`F04`, `F05`):**
   - Photo upload compresses to ~1600 px longest side, generates a thumbnail, uploads to R2 via `r2-media`, and loads via short-lived presigned URLs.

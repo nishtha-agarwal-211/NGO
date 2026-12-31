@@ -2,6 +2,19 @@
 
 Add the newest entry first. Keep planned work separate from completed work.
 
+## 2026-12-31 — Post-v1.0 enhancements and documentation sync
+- Completed:
+  - Documented post-Step-7 development changes across `README.md`, `AI_CONTEXT.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/TECH_STACK.md`, `docs/ROADMAP.md`, `docs/DECISIONS.md` (`D08`), and `docs/BACKUP_AND_RELEASE.md` (removed stale "earlier codebase" notes):
+    - **Public event donor names (`004_public_event_donors.sql`):** Added `donation.show_donor_publicly` so admins can opt in to displaying donor names on public events/calendar via `get_viewer_events()` (amounts remain admin-only).
+    - **Viewer member details & 7-day IST celebrations (`005_viewer_member_details_and_celebrations.sql`, `010_fix_dashboard_celebration_counts.sql`):** Expanded `get_viewer_members()` and `member` SELECT RLS for active members (excluding admin-only internal `notes`), opened 7-day IST birthday/anniversary RPCs and dashboard celebration counts to all signed-in users, and added inactive member filtering for admins.
+    - **R2 profile/member photos & sync (`r2-media`, `R2StorageHelper`):** Enabled signed-in users to upload/view R2 profile photos (`profiles/<userId>/profile.jpg`, `members/<memberId>/profile.jpg`), displayed user & celebration photos on the dashboard, and added `profile`/`member` detail sync and load-time reconciliation.
+    - **Event & project enhancements (`006`–`009`):** Added optional `event.name` (`006`), `upcoming` project type & completed project event status (`007`), one-day/multi-day events via `event.end_date` (`008`), linking press items to events via `news_item.event_id` (`009`), and dark-mode/UI polish.
+- Evidence: Verified against `git log` (`fbb2007`..`b56bef2`), `supabase/migrations/004`–`010`, and `supabase/functions/r2-media/index.ts`.
+- Still untested: Documentation-only update; `flutter analyze` and `flutter test` were not re-run (no `ngo_app/` or `supabase/` code was modified). Live Supabase deployment/restore checks in `docs/BACKUP_AND_RELEASE.md` remain pending.
+- Blocker: None.
+- Next action: Apply any pending migrations (`004`–`010`) and deploy updated `r2-media` Edge Function if not yet live, then run the verification checklist in `docs/BACKUP_AND_RELEASE.md`.
+- Related decisions: D01, D03, D04, D05, D08
+
 ## 2026-12-30 — Step 7: Testing, backup check, and release verification
 - Completed:
   - Audited `supabase/migrations/002_rls_and_auth_triggers.sql`, `003_views_and_rpcs.sql`, and `supabase/functions/r2-media/index.ts` for RLS on all 11 tables, `handle_new_user()` viewer default, `F07` `BEFORE UPDATE` field guards, `get_viewer_members()`/`get_viewer_events()` projections, `Asia/Kolkata` celebration/dashboard RPCs, and Edge Function JWT/admin checks.
