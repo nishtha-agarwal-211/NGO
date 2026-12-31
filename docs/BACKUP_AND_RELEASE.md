@@ -96,7 +96,6 @@ Run these checks against the live Supabase project before distributing v1.0:
 From `ngo_app/`:
 ```sh
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
 

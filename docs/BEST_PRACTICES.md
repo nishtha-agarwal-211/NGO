@@ -11,7 +11,6 @@
 ## Verification
 When updating and verifying `ngo_app/`, run from `ngo_app/`:
 - `flutter pub get`
-- `dart run build_runner build --delete-conflicting-outputs`
 - `flutter analyze`
 - `flutter test`
 

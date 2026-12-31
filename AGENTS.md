@@ -11,4 +11,3 @@ Read README.md, AI_CONTEXT.md, docs/PROGRESS.md and the relevant design document
 Project-specific checks (run from `ngo_app/` when updating or verifying app code):
 - `flutter analyze`
 - `flutter test`
-- `dart run build_runner build --delete-conflicting-outputs`

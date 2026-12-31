@@ -32,7 +32,6 @@ Implemented capabilities:
 
 ```sh
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
 flutter run -d chrome
